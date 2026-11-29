@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -943,6 +945,11 @@ func (app *App) ProcessFileIfNeeded(projectID, filePath, outputDir string) (stri
 	// adding new messages, which would cause unnecessary re-processing.
 	lastMessageDate, err := vscode.ExtractLastMessageDate(filePath)
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			// The watcher reported the file before VS Code deleted it. The
+			// "removed" event that follows handles the output side.
+			return "", nil
+		}
 		return "", fmt.Errorf("extracting lastMessageDate: %w", err)
 	}
 
@@ -964,6 +971,10 @@ func (app *App) ProcessFileIfNeeded(projectID, filePath, outputDir string) (stri
 
 	result, _, err := app.processFileReturn(filePath, outputDir)
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			// The file disappeared between the checks and the parse.
+			return "", nil
+		}
 		return "", err
 	}
 

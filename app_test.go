@@ -879,6 +879,25 @@ func TestProcessFileIfNeeded_SameDateSameHash_Skips(t *testing.T) {
 	}
 }
 
+func TestProcessFileIfNeeded_MissingFile_Skips(t *testing.T) {
+	app := newTestApp(t)
+	watchDir := t.TempDir()
+	outputDir := t.TempDir()
+
+	app.AddProject(Project{ID: "proj-1", Name: "Test", WatchDir: watchDir, OutputDir: outputDir})
+
+	// The watcher can report a file that VS Code deletes before we process it.
+	filePath := filepath.Join(watchDir, "vanished.jsonl")
+
+	result, err := app.ProcessFileIfNeeded("proj-1", filePath, outputDir)
+	if err != nil {
+		t.Fatalf("unexpected error for missing file: %v", err)
+	}
+	if result != "" {
+		t.Errorf("expected empty result for missing file, got %q", result)
+	}
+}
+
 // --- ProcessModifiedSince ---
 
 func TestProcessModifiedSince_ProcessesNewerFiles(t *testing.T) {
