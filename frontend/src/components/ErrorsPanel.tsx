@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from "react";
-import { AlertCircle, Check, Copy } from "lucide-react";
+import { useState, useEffect } from "react";
+import { AlertCircle, Check, Copy, X } from "lucide-react";
 import { ClipboardSetText } from "../../wailsjs/runtime/runtime";
 import { LoggedError } from "../types";
 
@@ -18,20 +18,6 @@ export function ErrorsPanel({ errors, onClear }: ErrorsPanelProps) {
   const [open, setOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  // Close on outside click
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    if (open) {
-      document.addEventListener("mousedown", handleClickOutside);
-      return () => document.removeEventListener("mousedown", handleClickOutside);
-    }
-  }, [open]);
 
   // Close on Escape
   useEffect(() => {
@@ -76,10 +62,10 @@ export function ErrorsPanel({ errors, onClear }: ErrorsPanelProps) {
   }
 
   return (
-    <div className="errors-panel" ref={panelRef}>
+    <>
       <button
         className="footer-link errors-panel-trigger"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => setOpen(true)}
         title="Errors"
       >
         <AlertCircle size={14} />
@@ -87,46 +73,65 @@ export function ErrorsPanel({ errors, onClear }: ErrorsPanelProps) {
         <span className="errors-panel-count">{errors.length > 99 ? "99+" : errors.length}</span>
       </button>
       {open && (
-        <div className="errors-panel-popover">
-          <div className="errors-panel-list">
-            {errors.map((error) => (
-              <button
-                key={error.id}
-                className="errors-panel-item"
-                onClick={() => copyError(error)}
-                title="Copy this error"
-              >
-                <span className="errors-panel-item-top">
-                  {error.projectName && (
-                    <span className="errors-panel-project">{error.projectName}</span>
-                  )}
-                  <span className="errors-panel-time">
-                    {new Date(error.timestamp).toLocaleString()}
-                  </span>
-                </span>
-                <span className="errors-panel-message">{error.message}</span>
-                <span className="errors-panel-copy">
-                  {copiedId === error.id ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy</>}
-                </span>
+        <div
+          className="error-modal-overlay"
+          style={{ alignItems: "center" }}
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="error-modal"
+            style={{ width: 520, maxWidth: "calc(100vw - 48px)", border: "1px solid var(--border-subtle)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="error-modal-header">
+              <AlertCircle size={16} className="error-icon" />
+              <h3>Errors</h3>
+              <button className="icon-btn icon-btn-sm" onClick={() => setOpen(false)}>
+                <X size={14} />
               </button>
-            ))}
-          </div>
-          <div className="errors-panel-footer">
-            <button className="btn btn-ghost btn-xs" onClick={copyAll}>
-              {copiedAll ? "Copied" : "Copy all"}
-            </button>
-            <button
-              className="btn btn-ghost btn-xs"
-              onClick={() => {
-                onClear();
-                setOpen(false);
-              }}
-            >
-              Clear all
-            </button>
+            </div>
+            <div className="error-modal-body" style={{ padding: 0 }}>
+              <div className="errors-panel-list">
+                {errors.map((error) => (
+                  <button
+                    key={error.id}
+                    className="errors-panel-item"
+                    onClick={() => copyError(error)}
+                    title="Copy this error"
+                  >
+                    <span className="errors-panel-item-top">
+                      {error.projectName && (
+                        <span className="errors-panel-project">{error.projectName}</span>
+                      )}
+                      <span className="errors-panel-time">
+                        {new Date(error.timestamp).toLocaleString()}
+                      </span>
+                    </span>
+                    <span className="errors-panel-message">{error.message}</span>
+                    <span className="errors-panel-copy">
+                      {copiedId === error.id ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy</>}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="error-modal-footer" style={{ justifyContent: "space-between" }}>
+              <button className="btn btn-ghost btn-xs" onClick={copyAll}>
+                {copiedAll ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy all</>}
+              </button>
+              <button
+                className="btn btn-ghost btn-xs errors-panel-clear"
+                onClick={() => {
+                  onClear();
+                  setOpen(false);
+                }}
+              >
+                Clear all
+              </button>
+            </div>
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

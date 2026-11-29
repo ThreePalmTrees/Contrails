@@ -538,7 +538,6 @@ button, input, select, textarea, a, [role="button"] {
 
 /* ===== Sidebar Footer ===== */
 .sidebar-footer {
-  position: relative;
   padding: 8px 12px;
   border-top: 1px solid var(--border-subtle);
 }
@@ -560,10 +559,6 @@ button, input, select, textarea, a, [role="button"] {
 }
 
 /* ===== Errors Panel ===== */
-.errors-panel {
-  display: flex;
-  align-items: center;
-}
 .errors-panel-trigger {
   gap: 5px;
 }
@@ -581,24 +576,10 @@ button, input, select, textarea, a, [role="button"] {
   font-weight: 600;
   line-height: 1;
 }
-.errors-panel-popover {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: calc(100% + 4px);
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px var(--shadow-color);
-  overflow: hidden;
-}
 .errors-panel-list {
   display: flex;
   flex-direction: column;
-  max-height: 260px;
+  max-height: 60vh;
   overflow-y: auto;
 }
 .errors-panel-item {
@@ -656,11 +637,8 @@ button, input, select, textarea, a, [role="button"] {
 .errors-panel-item:hover .errors-panel-copy {
   color: var(--accent);
 }
-.errors-panel-footer {
-  display: flex;
-  justify-content: space-between;
-  padding: 6px 8px;
-  border-top: 1px solid var(--border-subtle);
+.errors-panel-clear {
+  color: var(--red);
 }
 
 /* ===== Project Item Badge ===== */
