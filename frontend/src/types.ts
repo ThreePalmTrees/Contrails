@@ -67,3 +67,9 @@ export interface AppError {
   projectName: string;
   message: string;
 }
+
+// An app error kept in memory for the Errors panel.
+export interface LoggedError extends AppError {
+  id: string;
+  timestamp: number;
+}

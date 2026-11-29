@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Project, ProcessingProgress, AppError } from "../types";
+import { Project, ProcessingProgress, AppError, LoggedError } from "../types";
 import {
   GetProjects,
   AddProject,
@@ -49,10 +49,24 @@ export function useProjects() {
   const [processing, setProcessing] = useState<string | null>(null);
   const [processingProgress, setProcessingProgress] = useState<ProcessingProgress | null>(null);
   const [badgeFiles, setBadgeFiles] = useState<Record<string, string[]>>(loadBadgeFiles);
-  const [appError, setAppError] = useState<AppError | null>(null);
+  const [errors, setErrors] = useState<LoggedError[]>([]);
   const [onboardingComplete, setOnboardingComplete] = useState(
     () => localStorage.getItem(ONBOARDING_KEY) === "true"
   );
+
+  // Errors stay in memory for this app run; newest first.
+  const recordError = useCallback((error: AppError) => {
+    const logged: LoggedError = {
+      ...error,
+      id: crypto.randomUUID(),
+      timestamp: Date.now(),
+    };
+    setErrors((prev) => [logged, ...prev]);
+  }, []);
+
+  const clearErrors = useCallback(() => {
+    setErrors([]);
+  }, []);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -107,7 +121,7 @@ export function useProjects() {
         ProcessFileIfNeeded(project.id, filePath, project.outputDir).catch(
           (err) => {
             console.error("Processing failed:", err);
-            setAppError({
+            recordError({
               projectId: project.id,
               projectName: project.name,
               message: `Failed to process ${event.fileName}: ${err}`,
@@ -121,7 +135,7 @@ export function useProjects() {
       }
     });
     return cleanup;
-  }, [projects]);
+  }, [projects, recordError]);
 
   // Listen for file-processed events (for badge tracking)
   useEffect(() => {
@@ -154,10 +168,10 @@ export function useProjects() {
   // Listen for app errors
   useEffect(() => {
     const cleanup = EventsOn("app:error", (error: AppError) => {
-      setAppError(error);
+      recordError(error);
     });
     return cleanup;
-  }, []);
+  }, [recordError]);
 
   const addProject = useCallback(async (project: Project) => {
     await AddProject(main.Project.createFrom(project));
@@ -208,7 +222,7 @@ export function useProjects() {
 
       return totalCount;
     } catch (err) {
-      setAppError({
+      recordError({
         projectId: project.id,
         projectName: project.name,
         message: `Processing failed: ${err}`,
@@ -218,11 +232,7 @@ export function useProjects() {
       setProcessing(null);
       setProcessingProgress(null);
     }
-  }, []);
-
-  const dismissError = useCallback(() => {
-    setAppError(null);
-  }, []);
+  }, [recordError]);
 
   const completeOnboarding = useCallback(() => {
     localStorage.setItem(ONBOARDING_KEY, "true");
@@ -252,8 +262,8 @@ export function useProjects() {
     processing,
     processingProgress,
     badgeCounts,
-    appError,
-    dismissError,
+    errors,
+    clearErrors,
     onboardingComplete,
     completeOnboarding,
     loadProjects,

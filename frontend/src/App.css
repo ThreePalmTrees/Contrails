@@ -538,6 +538,7 @@ button, input, select, textarea, a, [role="button"] {
 
 /* ===== Sidebar Footer ===== */
 .sidebar-footer {
+  position: relative;
   padding: 8px 12px;
   border-top: 1px solid var(--border-subtle);
 }
@@ -556,6 +557,110 @@ button, input, select, textarea, a, [role="button"] {
 }
 .footer-link:hover {
   color: var(--text-secondary);
+}
+
+/* ===== Errors Panel ===== */
+.errors-panel {
+  display: flex;
+  align-items: center;
+}
+.errors-panel-trigger {
+  gap: 5px;
+}
+.errors-panel-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--red-muted);
+  color: var(--red);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+.errors-panel-popover {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px var(--shadow-color);
+  overflow: hidden;
+}
+.errors-panel-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.errors-panel-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  font: inherit;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+  text-align: left;
+}
+.errors-panel-item:hover {
+  background: var(--bg-hover);
+}
+.errors-panel-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.errors-panel-project {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.errors-panel-time {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.errors-panel-message {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.errors-panel-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  align-self: flex-end;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.errors-panel-item:hover .errors-panel-copy {
+  color: var(--accent);
+}
+.errors-panel-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 /* ===== Project Item Badge ===== */
@@ -640,18 +745,6 @@ button, input, select, textarea, a, [role="button"] {
 }
 .error-modal-body {
   padding: 14px 16px;
-}
-.error-project {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-muted);
-  margin-bottom: 6px;
-}
-.error-message {
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  word-break: break-word;
 }
 .error-modal-footer {
   display: flex;

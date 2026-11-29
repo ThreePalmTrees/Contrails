@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { X, AlertCircle, Download, Settings } from "lucide-react";
+import { X, Download, Settings } from "lucide-react";
 import { ContrailsIcon } from "./components/ContrailsIcon";
 import { GithubIcon } from "./components/GithubIcon";
 import { ProjectList } from "./components/ProjectList";
@@ -10,6 +10,7 @@ import { useProjects } from "./hooks/useProjects";
 import { useChatFilesCache } from "./hooks/useChatFilesCache";
 import { useTheme, Theme } from "./hooks/useTheme";
 import { DirectoryOpenerDialog } from "./components/DirectoryOpenerDialog";
+import { ErrorsPanel } from "./components/ErrorsPanel";
 import { Project } from "./types";
 import { BrowserOpenURL, EventsOn, Environment } from "../wailsjs/runtime/runtime";
 import { GetAnalyticsEnabled, SetAnalyticsEnabled, GetSaveClaudeDebugFiles, SetSaveClaudeDebugFiles, GetContrailFilterSettings, SetContrailFilterSettings, ApplyAppUpdate, GetVersion } from "../wailsjs/go/main/App";
@@ -29,8 +30,8 @@ function App() {
     processing,
     processingProgress,
     badgeCounts,
-    appError,
-    dismissError,
+    errors,
+    clearErrors,
     onboardingComplete,
     completeOnboarding,
     loadProjects,
@@ -185,6 +186,7 @@ function App() {
           >
             <GithubIcon size={18} />
           </button>
+          <ErrorsPanel errors={errors} onClear={clearErrors} />
           <button
             className="btn btn-outline btn-sm"
             onClick={() => setShowOpenerSettings(true)}
@@ -255,32 +257,6 @@ function App() {
             setEditTab(undefined);
           }}
         />
-      )}
-
-      {/* Error modal */}
-      {appError && (
-        <div className="error-modal-overlay">
-          <div className="error-modal">
-            <div className="error-modal-header">
-              <AlertCircle size={16} className="error-icon" />
-              <h3>Error</h3>
-              <button className="icon-btn icon-btn-sm" onClick={dismissError}>
-                <X size={14} />
-              </button>
-            </div>
-            <div className="error-modal-body">
-              {appError.projectName && (
-                <p className="error-project">Project: {appError.projectName}</p>
-              )}
-              <p className="error-message">{appError.message}</p>
-            </div>
-            <div className="error-modal-footer">
-              <button className="btn btn-ghost" onClick={dismissError}>
-                Dismiss
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Onboarding tour */}
