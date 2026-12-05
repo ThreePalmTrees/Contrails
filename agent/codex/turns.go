@@ -19,12 +19,13 @@ type turnAssembler struct {
 	model      string
 	compaction string
 	subagents  []subagentCall
+	fallback   *fallbackTracker
 	malformed  int
 }
 
 // newTurnAssembler returns an assembler with no open message.
 func newTurnAssembler() *turnAssembler {
-	return &turnAssembler{open: -1}
+	return &turnAssembler{open: -1, fallback: newFallbackTracker()}
 }
 
 // add feeds one record to the assembler.
@@ -75,6 +76,9 @@ func (a *turnAssembler) add(record historyRecord) {
 		if record.compactedMessage != "" {
 			a.compaction = record.compactedMessage
 		}
+
+	case historyResponseItem:
+		a.addDrafts(record, a.fallback.parts(record))
 	}
 }
 
@@ -149,6 +153,11 @@ func (a *turnAssembler) addItem(record historyRecord) {
 		a.malformed++
 		return
 	}
+	a.addDrafts(record, parts)
+}
+
+// addDrafts places parts exactly as an item's parts are placed.
+func (a *turnAssembler) addDrafts(record historyRecord, parts []partDraft) {
 	if len(parts) == 0 {
 		return
 	}

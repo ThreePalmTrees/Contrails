@@ -18,6 +18,7 @@ const (
 	historyTurnComplete
 	historyTurnAborted
 	historyCompacted
+	historyResponseItem
 )
 
 // historyRecord is one assembler input. Fields not used by a kind stay zero.
@@ -31,6 +32,8 @@ type historyRecord struct {
 	errorText        string
 	reason           string
 	compactedMessage string
+	responseType     string
+	response         json.RawMessage
 }
 
 // readHistory reads path from startOrdinal up to endOrdinal (exclusive; 0
@@ -122,6 +125,24 @@ func historyRecordFor(line rolloutLine) (historyRecord, bool, error) {
 			return historyRecord{}, false, nil
 		}
 		return record, true, nil
+
+	case "response_item":
+		var payload struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(line.Payload, &payload); err != nil {
+			return historyRecord{}, false, err
+		}
+		switch payload.Type {
+		case "custom_tool_call", "custom_tool_call_output",
+			"function_call", "function_call_output", "agent_message":
+			record.kind = historyResponseItem
+			record.responseType = payload.Type
+			record.response = line.Payload
+			return record, true, nil
+		default:
+			return historyRecord{}, false, nil
+		}
 
 	default:
 		return historyRecord{}, false, nil

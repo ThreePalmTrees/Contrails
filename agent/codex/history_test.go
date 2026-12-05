@@ -135,6 +135,56 @@ func TestReadHistory_CountsMalformed(t *testing.T) {
 	}
 }
 
+func TestReadHistory_ResponseItemRecords(t *testing.T) {
+	payloads := []string{
+		`{"type":"custom_tool_call","call_id":"c1","name":"exec","input":"x"}`,
+		`{"type":"custom_tool_call_output","call_id":"c1","output":"y"}`,
+		`{"type":"function_call","call_id":"c2","name":"exec","arguments":"z"}`,
+		`{"type":"function_call_output","call_id":"c2","output":"w"}`,
+		`{"type":"agent_message","author":"/root/a","content":[]}`,
+		`{"type":"message","role":"assistant"}`,
+		`{"type":"reasoning","summary":[]}`,
+	}
+	lines := make([]string, 0, len(payloads))
+	for i, payload := range payloads {
+		lines = append(lines, historyLine(i, "response_item", payload))
+	}
+	path := writeHistoryFile(t, lines...)
+
+	var got []historyRecord
+	malformed, err := readHistory(path, 0, 0, func(record historyRecord) {
+		got = append(got, record)
+	})
+	if err != nil {
+		t.Fatalf("readHistory: %v", err)
+	}
+	if malformed != 0 {
+		t.Errorf("malformed = %d, want 0", malformed)
+	}
+
+	wantTypes := []string{
+		"custom_tool_call",
+		"custom_tool_call_output",
+		"function_call",
+		"function_call_output",
+		"agent_message",
+	}
+	if len(got) != len(wantTypes) {
+		t.Fatalf("got %d records, want %d: %#v", len(got), len(wantTypes), got)
+	}
+	for i, want := range wantTypes {
+		if got[i].kind != historyResponseItem {
+			t.Errorf("record %d kind = %v, want historyResponseItem", i, got[i].kind)
+		}
+		if got[i].responseType != want {
+			t.Errorf("record %d responseType = %q, want %q", i, got[i].responseType, want)
+		}
+		if string(got[i].response) != payloads[i] {
+			t.Errorf("record %d response = %s, want %s", i, got[i].response, payloads[i])
+		}
+	}
+}
+
 func TestReadHistory_IgnoresUnusedTypes(t *testing.T) {
 	path := writeHistoryFile(t,
 		historyLine(0, "session_meta", `{"id":"`+threadA+`"}`),
