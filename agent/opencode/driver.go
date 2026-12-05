@@ -26,6 +26,7 @@ const sourceType = "opencode"
 //
 // Style: Verify Interface Compliance (go-style-guide.md)
 var _ agent.AgentDriver = (*Driver)(nil)
+var _ agent.SessionCatalog = (*Driver)(nil)
 
 // Driver is the OpenCode agent driver.
 type Driver struct {
@@ -103,6 +104,30 @@ func (d *Driver) Deactivate(workspacePath, _ string) {
 	}
 
 	d.watcher.Unregister(workspacePath)
+}
+
+// ListSessions lists the OpenCode sessions for the given directory. A session
+// with no title falls back to its creation time.
+func (d *Driver) ListSessions(watchDir string) ([]agent.SessionSummary, error) {
+	sessions, err := ListSessions(watchDir)
+	if err != nil {
+		return nil, fmt.Errorf("opencode: listing sessions: %w", err)
+	}
+
+	summaries := make([]agent.SessionSummary, 0, len(sessions))
+	for _, s := range sessions {
+		title := s.Title
+		if title == "" {
+			title = agent.FormatTimestamp(s.CreatedAt)
+		}
+		summaries = append(summaries, agent.SessionSummary{
+			ID:             s.ID,
+			Title:          title,
+			CreatedAt:      s.CreatedAt,
+			LastActivityAt: s.LastActivityAt,
+		})
+	}
+	return summaries, nil
 }
 
 // ProcessAll enumerates sessions for the given directory, parses each one,

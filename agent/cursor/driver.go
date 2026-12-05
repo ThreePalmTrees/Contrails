@@ -24,6 +24,7 @@ const sourceType = "cursor"
 //
 // Style: Verify Interface Compliance (go-style-guide.md)
 var _ agent.AgentDriver = (*Driver)(nil)
+var _ agent.SessionCatalog = (*Driver)(nil)
 
 // Driver is the Cursor agent driver.
 type Driver struct {
@@ -140,6 +141,34 @@ func (d *Driver) Deactivate(workspacePath, _ string) {
 	if folder.count == 0 {
 		delete(d.workspaceDirs, workspacePath)
 	}
+}
+
+// ListSessions lists the Cursor composers for the given workspace. A composer
+// with no name falls back to a title taken from its first user bubble; one
+// that still has no title is left out.
+func (d *Driver) ListSessions(watchDir string) ([]agent.SessionSummary, error) {
+	composers, err := ListComposers(watchDir)
+	if err != nil {
+		return nil, fmt.Errorf("cursor: listing composers: %w", err)
+	}
+
+	sessions := make([]agent.SessionSummary, 0, len(composers))
+	for _, c := range composers {
+		title := c.Name
+		if title == "" {
+			title = ExtractTitle(c.ID)
+		}
+		if title == "" {
+			continue
+		}
+		sessions = append(sessions, agent.SessionSummary{
+			ID:             c.ID,
+			Title:          title,
+			CreatedAt:      c.CreatedAt,
+			LastActivityAt: c.LastUpdatedAt,
+		})
+	}
+	return sessions, nil
 }
 
 // ProcessAll enumerates composer sessions for the given workspace,

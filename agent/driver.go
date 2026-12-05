@@ -37,6 +37,23 @@ type ChangeHandler interface {
 	OnSourceChanged(sourceType string)
 }
 
+// SessionSummary is one session of an agent whose sessions are addressed by
+// id. Times are Unix milliseconds.
+type SessionSummary struct {
+	ID             string
+	Title          string
+	CreatedAt      int64
+	LastActivityAt int64
+}
+
+// SessionCatalog is implemented by drivers whose sessions are listed by id
+// rather than by scanning a directory. The application layer uses it to list
+// chat files without switching on the agent type.
+type SessionCatalog interface {
+	// ListSessions returns the sessions under watchDir.
+	ListSessions(watchDir string) ([]SessionSummary, error)
+}
+
 // AgentDriver encapsulates agent-specific lifecycle behavior.
 // Each agent type (VS Code, Claude Code, Cursor, etc.) implements
 // this interface so that the application layer can manage projects

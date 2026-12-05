@@ -1341,6 +1341,33 @@ func (app *App) ListChatFiles(projectID string) ([]ChatFileInfo, error) {
 			continue
 		}
 
+		if catalog, ok := app.drivers[source.Type].(agent.SessionCatalog); ok {
+			sessions, err := catalog.ListSessions(watchDir)
+			if err != nil {
+				continue
+			}
+			for _, s := range sessions {
+				mdMtime := parsedAt[s.ID]
+
+				isParsed := mdMtime > 0
+				isPartiallyParsed := isParsed && s.LastActivityAt > mdMtime
+
+				info := ChatFileInfo{
+					FileName:        s.ID,
+					FilePath:        s.ID, // session id used as identifier
+					SourceType:      string(source.Type),
+					Parsed:          isParsed && !isPartiallyParsed,
+					PartiallyParsed: isPartiallyParsed,
+					ProcessedAt:     mdMtime,
+					Title:           s.Title,
+					LastMessageAt:   agent.FormatTimestamp(s.LastActivityAt),
+					CreatedAt:       s.CreatedAt,
+				}
+				files = append(files, info)
+			}
+			continue
+		}
+
 		switch source.Type {
 		case AgentSourceVSCode:
 			entries, err := os.ReadDir(watchDir)
@@ -1419,72 +1446,6 @@ func (app *App) ListChatFiles(projectID string) ([]ChatFileInfo, error) {
 					ProcessedAt:     mdMtime,
 					Title:           title,
 					CreatedAt:       firstMessageDate,
-				}
-				files = append(files, info)
-			}
-
-		case AgentSourceCursor:
-			composers, err := cursor.ListComposers(watchDir)
-			if err != nil {
-				continue
-			}
-			for _, c := range composers {
-				title := c.Name
-				if title == "" {
-					title = cursor.ExtractTitle(c.ID)
-				}
-				// Skip empty sessions (opened but no messages)
-				if title == "" {
-					continue
-				}
-
-				mdMtime := parsedAt[c.ID]
-
-				isParsed := mdMtime > 0
-				isPartiallyParsed := isParsed && c.LastUpdatedAt > mdMtime
-
-				info := ChatFileInfo{
-					FileName:        c.ID,
-					FilePath:        c.ID, // composer UUID used as identifier
-					SourceType:      string(AgentSourceCursor),
-					Parsed:          isParsed && !isPartiallyParsed,
-					PartiallyParsed: isPartiallyParsed,
-					ProcessedAt:     mdMtime,
-					Title:           title,
-					LastMessageAt:   agent.FormatTimestamp(c.LastUpdatedAt),
-					CreatedAt:       c.CreatedAt,
-				}
-				files = append(files, info)
-			}
-
-		case AgentSourceOpenCode:
-			sessions, err := opencode.ListSessions(watchDir)
-			if err != nil {
-				continue
-			}
-			for _, s := range sessions {
-				title := s.Title
-				if title == "" {
-					title = agent.FormatTimestamp(s.CreatedAt)
-				}
-
-				mdMtime := parsedAt[s.ID]
-
-				isParsed := mdMtime > 0
-				// LastActivityAt is the newest message time — the session
-				// row's time_updated does not move on message writes.
-				isPartiallyParsed := isParsed && s.LastActivityAt > mdMtime
-
-				info := ChatFileInfo{
-					FileName:        s.ID,
-					FilePath:        s.ID, // session ID used as identifier
-					SourceType:      string(AgentSourceOpenCode),
-					Parsed:          isParsed && !isPartiallyParsed,
-					PartiallyParsed: isPartiallyParsed,
-					ProcessedAt:     mdMtime,
-					Title:           title,
-					LastMessageAt:   agent.FormatTimestamp(s.LastActivityAt),
-					CreatedAt:       s.CreatedAt,
 				}
 				files = append(files, info)
 			}

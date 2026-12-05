@@ -3,8 +3,10 @@ package main
 import (
 	"contrails/agent"
 	"contrails/agent/vscode"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -1318,6 +1320,177 @@ func (d *recordingDriver) Parser() agent.SessionParser { return &vscode.Parser{}
 func (d *recordingDriver) ProcessAll(sourceDir, outputDir string, _ agent.ProcessCallbacks) (int, error) {
 	d.processAllCalls = append(d.processAllCalls, processAllCall{sourceDir: sourceDir, outputDir: outputDir})
 	return d.processAllCount, nil
+}
+
+// stubCatalogDriver is a test double that implements agent.AgentDriver and
+// agent.SessionCatalog without touching a database.
+type stubCatalogDriver struct {
+	sessions []agent.SessionSummary
+	listErr  error
+}
+
+func (d *stubCatalogDriver) Setup(string) error            { return nil }
+func (d *stubCatalogDriver) Teardown(string) error         { return nil }
+func (d *stubCatalogDriver) Activate(_, _, _ string) error { return nil }
+func (d *stubCatalogDriver) Deactivate(_, _ string)        {}
+func (d *stubCatalogDriver) Parser() agent.SessionParser   { return &vscode.Parser{} }
+
+func (d *stubCatalogDriver) ProcessAll(string, string, agent.ProcessCallbacks) (int, error) {
+	return 0, nil
+}
+
+func (d *stubCatalogDriver) ListSessions(string) ([]agent.SessionSummary, error) {
+	return d.sessions, d.listErr
+}
+
+func TestListChatFiles_SessionCatalog(t *testing.T) {
+	const (
+		activity = int64(1700000005000)
+		olderMD  = int64(1700000004000)
+		newerMD  = int64(1700000006000)
+	)
+
+	session := func(id, title string) agent.SessionSummary {
+		return agent.SessionSummary{
+			ID:             id,
+			Title:          title,
+			CreatedAt:      1700000000000,
+			LastActivityAt: activity,
+		}
+	}
+
+	tests := []struct {
+		name          string
+		sessions      []agent.SessionSummary
+		otherSessions []agent.SessionSummary
+		listErr       error
+		md            map[string]int64
+		ignored       map[string]string
+		categories    map[string]string
+		want          []ChatFileInfo
+	}{
+		{
+			name:     "titles and ids come through",
+			sessions: []agent.SessionSummary{session("session-1", "Catalog session")},
+			want: []ChatFileInfo{{
+				FileName:      "session-1",
+				FilePath:      "session-1",
+				SourceType:    string(AgentSourceCursor),
+				Title:         "Catalog session",
+				LastMessageAt: agent.FormatTimestamp(activity),
+				CreatedAt:     1700000000000,
+			}},
+		},
+		{
+			name:     "md newer than activity is parsed",
+			sessions: []agent.SessionSummary{session("session-parsed", "Parsed session")},
+			md:       map[string]int64{"session-parsed": newerMD},
+			want: []ChatFileInfo{{
+				FileName:      "session-parsed",
+				FilePath:      "session-parsed",
+				SourceType:    string(AgentSourceCursor),
+				Parsed:        true,
+				Title:         "Parsed session",
+				LastMessageAt: agent.FormatTimestamp(activity),
+				ProcessedAt:   newerMD,
+				CreatedAt:     1700000000000,
+			}},
+		},
+		{
+			name:     "activity newer than md is partially parsed",
+			sessions: []agent.SessionSummary{session("session-partial", "Partial session")},
+			md:       map[string]int64{"session-partial": olderMD},
+			want: []ChatFileInfo{{
+				FileName:        "session-partial",
+				FilePath:        "session-partial",
+				SourceType:      string(AgentSourceCursor),
+				PartiallyParsed: true,
+				Title:           "Partial session",
+				LastMessageAt:   agent.FormatTimestamp(activity),
+				ProcessedAt:     olderMD,
+				CreatedAt:       1700000000000,
+			}},
+		},
+		{
+			name: "ignored and categorized sessions are marked",
+			sessions: []agent.SessionSummary{
+				session("session-ignored", "Ignored session"),
+				session("session-categorized", "Categorized session"),
+			},
+			ignored:    map[string]string{"session-ignored": "Ignored session"},
+			categories: map[string]string{"session-categorized": "category-1"},
+			want: []ChatFileInfo{
+				{
+					FileName:      "session-ignored",
+					FilePath:      "session-ignored",
+					SourceType:    string(AgentSourceCursor),
+					Title:         "Ignored session",
+					LastMessageAt: agent.FormatTimestamp(activity),
+					CreatedAt:     1700000000000,
+					Ignored:       true,
+				},
+				{
+					FileName:      "session-categorized",
+					FilePath:      "session-categorized",
+					SourceType:    string(AgentSourceCursor),
+					Title:         "Categorized session",
+					LastMessageAt: agent.FormatTimestamp(activity),
+					CreatedAt:     1700000000000,
+					CategoryID:    "category-1",
+				},
+			},
+		},
+		{
+			name:          "listing error gives no entries for that source",
+			listErr:       errors.New("listing failed"),
+			otherSessions: []agent.SessionSummary{session("session-opencode", "Unaffected session")},
+			want: []ChatFileInfo{{
+				FileName:      "session-opencode",
+				FilePath:      "session-opencode",
+				SourceType:    string(AgentSourceOpenCode),
+				Title:         "Unaffected session",
+				LastMessageAt: agent.FormatTimestamp(activity),
+				CreatedAt:     1700000000000,
+			}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := newTestApp(t)
+			app.drivers[AgentSourceCursor] = &stubCatalogDriver{sessions: tt.sessions, listErr: tt.listErr}
+			app.drivers[AgentSourceOpenCode] = &stubCatalogDriver{sessions: tt.otherSessions}
+
+			outputDir := t.TempDir()
+			for id, mtime := range tt.md {
+				writeContrail(t, outputDir, id, mtime)
+			}
+
+			err := app.SaveProjects([]Project{{
+				ID:        "project-1",
+				Name:      "Catalog project",
+				OutputDir: outputDir,
+				Active:    true,
+				Sources: []AgentSource{
+					{Type: AgentSourceCursor, WatchDir: t.TempDir()},
+					{Type: AgentSourceOpenCode, WatchDir: t.TempDir()},
+				},
+				IgnoredChats:   tt.ignored,
+				ChatCategories: tt.categories,
+			}})
+			if err != nil {
+				t.Fatalf("SaveProjects: %v", err)
+			}
+
+			got, err := app.ListChatFiles("project-1")
+			if err != nil {
+				t.Fatalf("ListChatFiles: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ListChatFiles() = %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
 }
 
 func TestAppOnSourceChanged(t *testing.T) {
