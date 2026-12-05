@@ -126,11 +126,11 @@ Each part is independently shippable, keeps behaviour the same, and is checked b
 - It owns: start on first use, stop on last; reference-counted folders (`Add(dir)` / `Remove(dir)`); one debounced callback; an event filter given by the caller; stop and done channels; and waiting for the goroutine on stop.
 - Cursor and OpenCode drivers use it, and their watcher code is deleted.
 - It must also meet four rules, all found in QA:
-  1. The count that starts and stops the watcher (registered projects) is separate from the set of watched folders. A folder added at runtime has no owner and must not keep the watcher alive or be removed by one project leaving.
+  1. The count that starts and stops the watcher (registrations per workspace path, counted since CONTR-73) is separate from the set of watched folders. A folder added at runtime has no owner and must not keep the watcher alive or be removed by one project leaving.
   2. `Add` is safe to call from the event loop's own goroutine (the Codex filter adds new folders there). `Stop` releases the lock while it waits for the loop, as Cursor's `stopWatcherLocked` already does, or it deadlocks.
   3. A debounced callback that fires after `Stop` does nothing. `bep/debounce` cannot cancel, so guard the callback with a stopped flag.
   4. An optional periodic trigger feeds the same debounced callback, stopped and waited on like the loop. Codex needs it (D3).
-- Done when the OpenCode driver tests, the Cursor driver characterization test from work item 1, and a new `fswatch` test run with `-race` all pass. That test checks: start on first registration, stop on last; Add from inside the loop; the debounce merges a burst into one call; no callback after Stop; and Stop waits for the loop.
+- Done when the OpenCode and Cursor driver tests (including the two `TestWatcherStaysActiveUntilLastDeactivation` tests from CONTR-73) and a new `fswatch` test run with `-race` all pass. The OpenCode test `TestDriver_ActivateDeactivateWatcherLifecycle` reads private fields and is rewritten against behaviour. That test checks: start on first registration, stop on last; Add from inside the loop; the debounce merges a burst into one call; no callback after Stop; and Stop waits for the loop.
 
 **P0-3a. Every driver names its parser.**
 
@@ -368,9 +368,9 @@ The cost of a trigger is one `stat` per session file of the active projects, plu
 
 Each item is small enough to hand over and review on its own. "Done when" is the check.
 
-1. **P0 characterization tests.** `ListChatFiles` against fixture Cursor and OpenCode databases, with the App built by `registerStoreDrivers` (P0-3b); one preview and one single-file test per source type; and a Cursor driver test of shared folders (two projects on one folder, one deactivates and the watch stays, the last deactivates and the watcher stops). Done when they pass on today's code.
+1. **P0 characterization tests.** `ListChatFiles` against fixture Cursor and OpenCode databases, with the App built by `registerStoreDrivers` (P0-3b); and one preview and one single-file test per source type. Done when they pass on today's code. (The planned Cursor shared-folder test showed that today's drivers lose live updates when one of two projects on a workspace is removed. That became bug CONTR-73, fixed with its own tests before item 3.)
 2. **P0-1, one change handler.** Done when the `OnSourceChanged` table test passes, with `cursor` and `opencode` rows covering the event name, `ProcessAll` called with the source's folder, inactive and foreign sources skipped, and no driver registered.
-3. **P0-2, `agent/fswatch`,** with Cursor and OpenCode moved onto it. Done when the OpenCode driver tests and the Cursor driver test from item 1 pass, and `fswatch` passes with `-race`.
+3. **P0-2, `agent/fswatch`,** with Cursor and OpenCode moved onto it. Done when the Cursor and OpenCode driver tests (including CONTR-73's) pass, and `fswatch` passes with `-race`.
 4. **P0-3a, `Parser()` on every driver,** with `registerStoreDrivers` and `parserFor`. Both parser switches are gone. Done when the `TestProcessSingleFile_*` tests and item 1's preview and single-file tests pass unchanged.
 5. **P0-3b, `SessionCatalog`,** with Cursor and OpenCode implementing it and the `ListChatFiles` cases replaced. Done when item 1's `ListChatFiles` test passes unchanged.
 6. **P0-4a, the frontend agent list:** the list, the union, the event loop and every rendered spot (cards, add button, file icon, badges, default tab). Done when `yarn build` passes and a manual run shows the same cards, badges and icons, and adds, edits and removes a Cursor and an OpenCode source as before.
