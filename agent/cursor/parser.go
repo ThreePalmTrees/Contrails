@@ -459,22 +459,7 @@ func ExtractTitle(composerId string) string {
 		if err := json.Unmarshal([]byte(bubbleRaw), &bubble); err != nil || bubble.Text == "" {
 			return ""
 		}
-		return deriveTitle(bubble.Text)
+		return agent.DeriveTitle(bubble.Text)
 	}
 	return ""
-}
-
-// deriveTitle generates a session title from the first user message.
-// It truncates to the first 100 characters of the first line.
-func deriveTitle(firstMessage string) string {
-	const maxTitleLength = 100
-	firstLine := firstMessage
-	if newlineIndex := strings.IndexByte(firstMessage, '\n'); newlineIndex >= 0 {
-		firstLine = firstMessage[:newlineIndex]
-	}
-	firstLine = strings.TrimSpace(firstLine)
-	if len(firstLine) > maxTitleLength {
-		firstLine = firstLine[:maxTitleLength]
-	}
-	return firstLine
 }

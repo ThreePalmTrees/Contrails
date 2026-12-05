@@ -350,13 +350,6 @@ func TestParser_WriteParsedSession_RoundTrip(t *testing.T) {
 	}
 }
 
-func TestDeriveTitle_ShortMessage(t *testing.T) {
-	title := deriveTitle("Fix the bug")
-	if title != "Fix the bug" {
-		t.Errorf("Expected 'Fix the bug', got %q", title)
-	}
-}
-
 func TestParser_ParseFile_ThinkingAndResults(t *testing.T) {
 	parsed, err := (&Parser{}).ParseFile(filepath.Join("..", "..", "testdata", "fixtures", "claudecode", "thinking_and_results.jsonl"))
 	if err != nil {
@@ -840,21 +833,6 @@ func findNthAssistantMessage(messages []agent.ParsedMessage, n int) *agent.Parse
 		}
 	}
 	return nil
-}
-
-func TestDeriveTitle_LongMessage(t *testing.T) {
-	longMessage := strings.Repeat("a", 150)
-	title := deriveTitle(longMessage)
-	if len(title) != 100 {
-		t.Errorf("Title should be truncated to 100 chars, got length %d", len(title))
-	}
-}
-
-func TestDeriveTitle_MultiLine(t *testing.T) {
-	title := deriveTitle("First line\nSecond line\nThird line")
-	if title != "First line" {
-		t.Errorf("Expected 'First line', got %q", title)
-	}
 }
 
 func TestSummarizeToolCall(t *testing.T) {

@@ -1232,7 +1232,7 @@ func ExtractTitle(filePath string) string {
 			return session.CustomTitle
 		}
 		if len(session.Requests) > 0 && session.Requests[0].Message.Text != "" {
-			return deriveTitle(session.Requests[0].Message.Text)
+			return agent.DeriveTitle(session.Requests[0].Message.Text)
 		}
 		return ""
 	}
@@ -1311,24 +1311,9 @@ func ExtractTitle(filePath string) string {
 		return customTitle
 	}
 	if firstUserMessage != "" {
-		return deriveTitle(firstUserMessage)
+		return agent.DeriveTitle(firstUserMessage)
 	}
 	return ""
-}
-
-// deriveTitle generates a session title from the first user message.
-// It truncates to the first 100 characters of the first line.
-func deriveTitle(firstMessage string) string {
-	const maxTitleLength = 100
-	firstLine := firstMessage
-	if newlineIndex := strings.IndexByte(firstMessage, '\n'); newlineIndex >= 0 {
-		firstLine = firstMessage[:newlineIndex]
-	}
-	firstLine = strings.TrimSpace(firstLine)
-	if len(firstLine) > maxTitleLength {
-		firstLine = firstLine[:maxTitleLength]
-	}
-	return firstLine
 }
 
 // FindSourceFile locates the chat session JSON/JSONL file for a given session ID

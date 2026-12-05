@@ -162,7 +162,7 @@ func (parser *Parser) ParseFile(filePath string) (*agent.ParsedSession, error) {
 				flushAssistant()
 				// Use the first user message as the session title
 				if session.Title == "" {
-					session.Title = deriveTitle(userMessage.Content)
+					session.Title = agent.DeriveTitle(userMessage.Content)
 				}
 				session.Messages = append(session.Messages, *userMessage)
 			}
@@ -830,26 +830,10 @@ func ExtractTitle(filePath string) string {
 			}
 		}
 		if text != "" && !isLocalCommandContent(text) {
-			return deriveTitle(formatSlashCommand(text))
+			return agent.DeriveTitle(formatSlashCommand(text))
 		}
 	}
 	return ""
-}
-
-// deriveTitle generates a session title from the first user message.
-// Claude Code does not have customTitle — we truncate the first message.
-func deriveTitle(firstMessage string) string {
-	const maxTitleLength = 100
-	// Take the first line only
-	firstLine := firstMessage
-	if newlineIndex := strings.IndexByte(firstMessage, '\n'); newlineIndex >= 0 {
-		firstLine = firstMessage[:newlineIndex]
-	}
-	firstLine = strings.TrimSpace(firstLine)
-	if len(firstLine) > maxTitleLength {
-		firstLine = firstLine[:maxTitleLength]
-	}
-	return firstLine
 }
 
 // parseISO8601ToMilliseconds converts an ISO 8601 timestamp to Unix milliseconds.
