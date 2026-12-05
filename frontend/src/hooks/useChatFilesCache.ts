@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { ChatFileInfo } from "../types";
+import { AGENTS } from "../agents";
 import { ListChatFiles } from "../../wailsjs/go/main/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 
@@ -61,19 +62,19 @@ export function useChatFilesCache() {
       scheduleRefetch(event.projectId);
     });
 
-    const unbindCursor = EventsOn("cursor:changed", (event: { projectId: string }) => {
-      scheduleRefetch(event.projectId);
-    });
-
-    const unbindOpenCode = EventsOn("opencode:changed", (event: { projectId: string }) => {
-      scheduleRefetch(event.projectId);
-    });
+    const unbinds: (() => void)[] = [];
+    for (const agent of AGENTS) {
+      if (agent.changeEvent) {
+        unbinds.push(EventsOn(agent.changeEvent, (event: { projectId: string }) => {
+          scheduleRefetch(event.projectId);
+        }));
+      }
+    }
 
     return () => {
       unbindProcessed();
       unbindWatcher();
-      unbindCursor();
-      unbindOpenCode();
+      unbinds.forEach((unbind) => unbind());
       // Clean up any pending timers
       for (const timer of debounceTimers.current.values()) {
         clearTimeout(timer);

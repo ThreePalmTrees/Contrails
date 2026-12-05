@@ -10,10 +10,7 @@ import {
   Layers,
 } from "lucide-react";
 import { Project } from "../types";
-import copilotLogo from "../assets/images/gh-copilot.png";
-import claudeLogo from "../assets/images/claude.png";
-import cursorLogo from "../assets/images/cursor.png";
-import opencodeLogo from "../assets/images/opencode.png";
+import { AGENTS, getAgentWatchDir } from "../agents";
 
 interface Props {
   projects: Project[];
@@ -93,10 +90,7 @@ export function ProjectList({
 
         {projects.map((project) => {
           const badge = badgeCounts[project.id];
-          const hasVSCode = project.sources?.some((s) => s.type === "vscode") ?? (project.watchDir !== "");
-          const hasClaude = project.sources?.some((s) => s.type === "claudecode") ?? false;
-          const hasCursor = project.sources?.some((s) => s.type === "cursor") ?? false;
-          const hasOpenCode = project.sources?.some((s) => s.type === "opencode") ?? false;
+          const projectAgents = AGENTS.filter((agent) => getAgentWatchDir(project, agent.type));
 
           return (
             <div
@@ -193,10 +187,9 @@ export function ProjectList({
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '4px' }}>
-                {hasVSCode && <img className="icon-invert" style={{ height: '20px', width: '20px', objectFit: 'contain' }} src={copilotLogo} alt="VSCode" />}
-                {hasClaude && <img style={{ height: '18px', width: '28px', objectFit: 'contain' }} src={claudeLogo} alt="ClaudeCode" />}
-                {hasCursor && <img style={{ height: '18px', width: '18px', objectFit: 'contain', borderRadius: '4px' }} src={cursorLogo} alt="Cursor" />}
-                {hasOpenCode && <img style={{ height: '18px', width: '18px', objectFit: 'contain', borderRadius: '4px' }} src={opencodeLogo} alt="OpenCode" />}
+                {projectAgents.map((agent) => (
+                  <img key={agent.type} className={agent.logoClass ?? undefined} style={agent.badgeLogo} src={agent.logo} alt={agent.label} />
+                ))}
               </div>
             </div>
           );

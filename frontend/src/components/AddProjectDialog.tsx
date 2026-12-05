@@ -12,6 +12,7 @@ import {
   GetWorkspaceStoragePath,
 } from "../../wailsjs/go/main/App";
 import { claudecode, cursor, opencode } from "../../wailsjs/go/models";
+import { AGENTS, AgentType, defaultEditTab, getAgentWatchDir } from "../agents";
 import copilotLogo from "../assets/images/gh-copilot.png";
 import claudeLogo from "../assets/images/claude.png";
 import cursorLogo from "../assets/images/cursor.png";
@@ -24,14 +25,14 @@ function shortenPath(fullPath: string): string {
   return "…/" + parts.slice(-2).join("/");
 }
 
-type AgentTab = "vscode" | "claudecode" | "cursor" | "opencode";
+type AgentTab = AgentType;
 
 interface Props {
   onAdd: (project: Project) => void;
   onCancel: () => void;
   existingWatchDirs: string[];
   existingProject?: Project;
-  editTargetTab?: "vscode" | "claudecode" | "cursor" | "opencode" | "output";
+  editTargetTab?: AgentType | "output";
 }
 
 export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingProject, editTargetTab }: Props) {
@@ -127,14 +128,11 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
         // Just configure step
       } else if (editTargetTab) {
         handleTabClick(editTargetTab);
-      } else if (vscodeSource && !claudeSource && !cursorSource && !opencodeSource) {
-        handleTabClick("claudecode");
-      } else if (claudeSource && !vscodeSource && !cursorSource && !opencodeSource) {
-        handleTabClick("vscode");
-      } else if (cursorSource && !vscodeSource && !claudeSource && !opencodeSource) {
-        handleTabClick("vscode");
-      } else if (opencodeSource && !vscodeSource && !claudeSource && !cursorSource) {
-        handleTabClick("vscode");
+      } else {
+        const defaultTab = defaultEditTab(
+          AGENTS.filter((agent) => getAgentWatchDir(existingProject, agent.type)).map((agent) => agent.type)
+        );
+        if (defaultTab) handleTabClick(defaultTab);
       }
     }
   }, [existingProject, editTargetTab]);

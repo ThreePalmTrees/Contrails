@@ -12,6 +12,7 @@ import { useTheme, Theme } from "./hooks/useTheme";
 import { DirectoryOpenerDialog } from "./components/DirectoryOpenerDialog";
 import { ErrorsPanel } from "./components/ErrorsPanel";
 import { Project } from "./types";
+import { AgentType } from "./agents";
 import { BrowserOpenURL, EventsOn, Environment } from "../wailsjs/runtime/runtime";
 import { GetAnalyticsEnabled, SetAnalyticsEnabled, GetSaveClaudeDebugFiles, SetSaveClaudeDebugFiles, GetContrailFilterSettings, SetContrailFilterSettings, ApplyAppUpdate, GetVersion } from "../wailsjs/go/main/App";
 import "./App.css";
@@ -41,7 +42,7 @@ function App() {
   const { theme, setTheme } = useTheme();
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [editProject, setEditProject] = useState<Project | null>(null);
-  const [editTab, setEditTab] = useState<"vscode" | "claudecode" | "cursor" | "opencode" | "output" | undefined>();
+  const [editTab, setEditTab] = useState<AgentType | "output" | undefined>();
   const [analyticsEnabled, setAnalyticsEnabled] = useState(true);
   const [saveDebugFiles, setSaveDebugFiles] = useState(false);
   const [saveThinking, setSaveThinking] = useState(true);

@@ -11,6 +11,7 @@ import {
   HandleDeletedFile,
 } from "../../wailsjs/go/main/App";
 import { main } from "../../wailsjs/go/models";
+import { CLAUDECODE_AGENT, VSCODE_AGENT } from "../agents";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 
 const SELECTED_PROJECT_KEY = "contrails:selectedProjectId";
@@ -112,11 +113,11 @@ export function useProjects() {
 
       // Only process VS Code watcher events via ProcessFileIfNeeded.
       // Claude Code events are handled internally by the signal watcher.
-      const hasVSCodeSource = project.sources?.some((s) => s.type === "vscode");
+      const hasVSCodeSource = project.sources?.some((s) => s.type === VSCODE_AGENT.type);
       if (!hasVSCodeSource) return;
 
       if (event.eventType === "created" || event.eventType === "modified") {
-        const watchDir = project.sources?.find((s) => s.type === "vscode")?.watchDir || project.watchDir;
+        const watchDir = project.sources?.find((s) => s.type === VSCODE_AGENT.type)?.watchDir || project.watchDir;
         const filePath = `${watchDir}/${event.fileName}`;
         ProcessFileIfNeeded(project.id, filePath, project.outputDir).catch(
           (err) => {
@@ -206,7 +207,7 @@ export function useProjects() {
       let totalCount = 0;
 
       // Process VS Code sessions if applicable
-      const vscodeSource = project.sources?.find((s) => s.type === "vscode");
+      const vscodeSource = project.sources?.find((s) => s.type === VSCODE_AGENT.type);
       if (vscodeSource?.watchDir || project.watchDir) {
         const watchDir = vscodeSource?.watchDir || project.watchDir;
         const count = await ProcessChatSessions(project.id, watchDir, project.outputDir);
@@ -214,7 +215,7 @@ export function useProjects() {
       }
 
       // Process Claude Code sessions if applicable
-      const claudeSource = project.sources?.find((s) => s.type === "claudecode");
+      const claudeSource = project.sources?.find((s) => s.type === CLAUDECODE_AGENT.type);
       if (claudeSource?.watchDir) {
         const count = await ProcessClaudeCodeSessions(project.id, claudeSource.watchDir, project.outputDir);
         totalCount += count;

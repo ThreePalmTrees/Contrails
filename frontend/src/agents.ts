@@ -1,0 +1,84 @@
+import { Project } from "./types";
+import copilotLogo from "./assets/images/gh-copilot.png";
+import claudeLogo from "./assets/images/claude.png";
+import cursorLogo from "./assets/images/cursor.png";
+import opencodeLogo from "./assets/images/opencode.png";
+
+// One entry per agent. Every per-agent spot in the UI renders from this list,
+// so a new agent needs an entry here and nothing else in the frontend.
+const vscode = {
+  type: "vscode",
+  label: "GitHub Copilot",
+  logo: copilotLogo,
+  logoClass: "icon-invert",
+  // VS Code and Claude Code refresh through "watcher:event" and "file:processed".
+  changeEvent: null,
+  cardLogo: { height: "22px", width: "22px", objectFit: "contain" },
+  rowLogo: { height: "20px", width: "20px", objectFit: "contain" },
+  badgeLogo: { height: "20px", width: "20px", objectFit: "contain" },
+  note: null,
+} as const;
+
+const claudecode = {
+  type: "claudecode",
+  label: "Claude Code",
+  logo: claudeLogo,
+  logoClass: null,
+  changeEvent: null,
+  cardLogo: { height: "18px", width: "32px", objectFit: "contain" },
+  rowLogo: { height: "18px", width: "26px", objectFit: "contain" },
+  badgeLogo: { height: "18px", width: "28px", objectFit: "contain" },
+  note: null,
+} as const;
+
+const cursor = {
+  type: "cursor",
+  label: "Cursor",
+  logo: cursorLogo,
+  logoClass: null,
+  changeEvent: "cursor:changed",
+  cardLogo: { height: "20px", width: "20px", objectFit: "contain", borderRadius: "4px" },
+  rowLogo: { height: "18px", width: "18px", objectFit: "contain", borderRadius: "4px" },
+  badgeLogo: { height: "18px", width: "18px", objectFit: "contain", borderRadius: "4px" },
+  note: "Cursor contrails might take up to 1 minute to appear",
+} as const;
+
+const opencode = {
+  type: "opencode",
+  label: "OpenCode",
+  logo: opencodeLogo,
+  logoClass: null,
+  changeEvent: "opencode:changed",
+  cardLogo: { height: "20px", width: "20px", objectFit: "contain", borderRadius: "4px" },
+  rowLogo: { height: "18px", width: "18px", objectFit: "contain", borderRadius: "4px" },
+  badgeLogo: { height: "18px", width: "18px", objectFit: "contain", borderRadius: "4px" },
+  note: null,
+} as const;
+
+export const AGENTS = [vscode, claudecode, cursor, opencode] as const;
+
+export type AgentType = (typeof AGENTS)[number]["type"];
+
+// Single-agent spots that have no list counterpart: the VS Code watcher and
+// the two agents with their own batch-processing binding.
+export const VSCODE_AGENT = vscode;
+export const CLAUDECODE_AGENT = claudecode;
+
+// getAgentWatchDir reports whether the project has this agent and which
+// directory it watches. Projects saved before sources existed keep their
+// single VS Code watchDir.
+export function getAgentWatchDir(project: Project, type: AgentType): string | undefined {
+  if (!project.sources) {
+    return type === VSCODE_AGENT.type ? project.watchDir || undefined : undefined;
+  }
+  const source = project.sources.find((s) => s.type === type);
+  if (!source) return undefined;
+  return source.watchDir || (type === VSCODE_AGENT.type ? project.watchDir || undefined : undefined);
+}
+
+// defaultEditTab is the tab the edit dialog opens on: a VS Code-only project
+// opens Claude Code, and any other single source opens VS Code.
+export function defaultEditTab(configured: AgentType[]): AgentType | null {
+  if (configured.length !== 1) return null;
+  return configured[0] === VSCODE_AGENT.type ? CLAUDECODE_AGENT.type : VSCODE_AGENT.type;
+}

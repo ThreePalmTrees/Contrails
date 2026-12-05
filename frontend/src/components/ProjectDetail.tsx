@@ -4,10 +4,7 @@ import { FolderOpen, Eye, EyeOff, MapPin, Play, Loader2, Layers, CheckCircle2, C
 import { OpenDirectoryWith, GetDirectoryOpener } from "../../wailsjs/go/main/App";
 import { DirectoryOpenerDialog } from "./DirectoryOpenerDialog";
 import { Project, ProcessingProgress, ChatFileInfo, Category } from "../types";
-import copilotLogo from "../assets/images/gh-copilot.png";
-import claudeLogo from "../assets/images/claude.png";
-import cursorLogo from "../assets/images/cursor.png";
-import opencodeLogo from "../assets/images/opencode.png";
+import { AGENTS, AgentType, getAgentWatchDir, VSCODE_AGENT } from "../agents";
 import { PreviewChatFile, ProcessSingleFile, ReadExistingContrail, IgnoreChat, UnignoreChat, CreateCategory, RenameCategory, DeleteCategory, AssignCategory, UnassignCategory } from "../../wailsjs/go/main/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import type { useChatFilesCache } from "../hooks/useChatFilesCache";
@@ -291,7 +288,7 @@ interface Props {
   project: Project;
   onToggle: (project: Project) => void;
   onProcess: (project: Project) => void;
-  onEdit?: (project: Project, tab?: "vscode" | "claudecode" | "cursor" | "opencode" | "output") => void;
+  onEdit?: (project: Project, tab?: AgentType | "output") => void;
   onUpdateProject?: (project: Project) => void;
   onProjectDataChanged?: () => void;
   processing: string | null;
@@ -346,16 +343,17 @@ export function ProjectDetail({ project, onToggle, onProcess, onEdit, onUpdatePr
     }
   }
 
-  const hasVSCode = useMemo(() => project.sources?.some((s) => s.type === "vscode") ?? (project.watchDir !== ""), [project]);
-  const hasClaude = useMemo(() => project.sources?.some((s) => s.type === "claudecode") ?? false, [project]);
-  const hasCursor = useMemo(() => project.sources?.some((s) => s.type === "cursor") ?? false, [project]);
-  const hasOpenCode = useMemo(() => project.sources?.some((s) => s.type === "opencode") ?? false, [project]);
+  const agentDirs = useMemo(
+    () => new Map(AGENTS.map((agent) => [agent.type, getAgentWatchDir(project, agent.type)] as const)),
+    [project]
+  );
+  const configuredAgents = AGENTS.filter((agent) => agentDirs.get(agent.type));
 
-  const handleRemoveAgent = (type: "vscode" | "claudecode" | "cursor" | "opencode") => {
+  const handleRemoveAgent = (type: AgentType) => {
     if (!onUpdateProject) return;
     const newSources = project.sources?.filter(s => s.type !== type) || [];
     const updated = { ...project, sources: newSources };
-    if (type === "vscode") {
+    if (type === VSCODE_AGENT.type) {
       updated.watchDir = "";
     }
     onUpdateProject(updated);
@@ -455,24 +453,19 @@ export function ProjectDetail({ project, onToggle, onProcess, onEdit, onUpdatePr
       }
     };
 
-    const unbindProcessed = EventsOn("file:processed", (event: { projectId: string }) => {
+    const refreshIfThisProject = (event: { projectId: string }) => {
       if (event.projectId === project.id) refreshPreview();
-    });
-    const unbindWatcher = EventsOn("watcher:event", (event: { projectId: string }) => {
-      if (event.projectId === project.id) refreshPreview();
-    });
-    const unbindCursor = EventsOn("cursor:changed", (event: { projectId: string }) => {
-      if (event.projectId === project.id) refreshPreview();
-    });
-    const unbindOpenCode = EventsOn("opencode:changed", (event: { projectId: string }) => {
-      if (event.projectId === project.id) refreshPreview();
-    });
+    };
+    const unbinds = [
+      EventsOn("file:processed", refreshIfThisProject),
+      EventsOn("watcher:event", refreshIfThisProject),
+    ];
+    for (const agent of AGENTS) {
+      if (agent.changeEvent) unbinds.push(EventsOn(agent.changeEvent, refreshIfThisProject));
+    }
 
     return () => {
-      unbindProcessed();
-      unbindWatcher();
-      unbindCursor();
-      unbindOpenCode();
+      unbinds.forEach((unbind) => unbind());
     };
   }, [preview?.file.filePath, preview?.loading, project.id]);
 
@@ -653,124 +646,45 @@ export function ProjectDetail({ project, onToggle, onProcess, onEdit, onUpdatePr
       </div>
 
       <div className="detail-cards">
-        {hasVSCode && (project.sources?.find(s => s.type === "vscode")?.watchDir || project.watchDir) && (
-          <div className="detail-card">
-            <div className="detail-card-icon">
-              <FolderOpen size={18} />
-            </div>
-            <div className="detail-card-content" style={{ flex: 1 }}>
-              <span className="detail-card-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                Watching Directory
-                <img src={copilotLogo} alt="GitHub Copilot" className="icon-invert" style={{ height: '22px', width: '22px', objectFit: 'contain' }} title="GitHub Copilot" />
-              </span>
-              <span className="detail-card-value mono">{project.sources?.find(s => s.type === "vscode")?.watchDir || project.watchDir}</span>
-            </div>
-            {onEdit && (
-              <div style={{ display: 'flex', gap: '4px', opacity: 0.7 }}>
-                <button className="btn btn-outline btn-sm" onClick={() => onEdit(project, 'vscode')} title="Edit watching directory">
-                  Edit <Pencil size={13} />
-                </button>
-                {(hasClaude || hasCursor) && onUpdateProject && (
-                  <button className="btn btn-ghost btn-sm" style={{ padding: '0 6px', color: 'var(--red)' }} onClick={() => handleRemoveAgent('vscode')} title="Remove GitHub Copilot">
-                    <Trash2 size={14} />
-                  </button>
+        {AGENTS.map((agent) => {
+          const watchDir = agentDirs.get(agent.type);
+          if (!watchDir) return null;
+          return (
+            <React.Fragment key={agent.type}>
+              <div className="detail-card">
+                <div className="detail-card-icon">
+                  <FolderOpen size={18} />
+                </div>
+                <div className="detail-card-content" style={{ flex: 1 }}>
+                  <span className="detail-card-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    Watching Directory
+                    <img src={agent.logo} alt={agent.label} className={agent.logoClass ?? undefined} style={agent.cardLogo} title={agent.label} />
+                  </span>
+                  <span className="detail-card-value mono">{watchDir}</span>
+                </div>
+                {onEdit && (
+                  <div style={{ display: 'flex', gap: '4px', opacity: 0.7 }}>
+                    <button className="btn btn-outline btn-sm" onClick={() => onEdit(project, agent.type)} title="Edit watching directory">
+                      Edit <Pencil size={13} />
+                    </button>
+                    {configuredAgents.length > 1 && onUpdateProject && (
+                      <button className="btn btn-ghost btn-sm" style={{ padding: '0 6px', color: 'var(--red)' }} onClick={() => handleRemoveAgent(agent.type)} title={`Remove ${agent.label}`}>
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>
-        )}
+              {agent.note && (
+                <div className="detail-info-message">
+                  <p>{agent.note}</p>
+                </div>
+              )}
+            </React.Fragment>
+          );
+        })}
 
-        {hasClaude && project.sources?.find(s => s.type === "claudecode")?.watchDir && (
-          <div className="detail-card">
-            <div className="detail-card-icon">
-              <FolderOpen size={18} />
-            </div>
-            <div className="detail-card-content" style={{ flex: 1 }}>
-              <span className="detail-card-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                Watching Directory
-                <img src={claudeLogo} alt="Claude Code" style={{ height: '18px', width: '32px', objectFit: 'contain' }} title="Claude Code" />
-              </span>
-              <span className="detail-card-value mono">{project.sources?.find(s => s.type === "claudecode")?.watchDir}</span>
-            </div>
-            {onEdit && (
-              <div style={{ display: 'flex', gap: '4px', opacity: 0.7 }}>
-                <button className="btn btn-outline btn-sm" onClick={() => onEdit(project, 'claudecode')} title="Edit watching directory">
-                  Edit <Pencil size={13} />
-                </button>
-                {(hasVSCode || hasCursor) && onUpdateProject && (
-                  <button className="btn btn-ghost btn-sm" style={{ padding: '0 6px', color: 'var(--red)' }} onClick={() => handleRemoveAgent('claudecode')} title="Remove Claude Code">
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {hasCursor && project.sources?.find(s => s.type === "cursor")?.watchDir && (
-          <>
-          <div className="detail-card">
-            <div className="detail-card-icon">
-              <FolderOpen size={18} />
-            </div>
-            <div className="detail-card-content" style={{ flex: 1 }}>
-              <span className="detail-card-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                Watching Directory
-                <img src={cursorLogo} alt="Cursor" style={{ height: '20px', width: '20px', objectFit: 'contain', borderRadius: '4px' }} title="Cursor" />
-              </span>
-              <span className="detail-card-value mono">{project.sources?.find(s => s.type === "cursor")?.watchDir}</span>
-            </div>
-
-            {onEdit && (
-              <div style={{ display: 'flex', gap: '4px', opacity: 0.7 }}>
-                <button className="btn btn-outline btn-sm" onClick={() => onEdit(project, 'cursor')} title="Edit watching directory">
-                  Edit <Pencil size={13} />
-                </button>
-                {(hasVSCode || hasClaude) && onUpdateProject && (
-                  <button className="btn btn-ghost btn-sm" style={{ padding: '0 6px', color: 'var(--red)' }} onClick={() => handleRemoveAgent('cursor')} title="Remove Cursor">
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-          {hasCursor && project.sources?.find(s => s.type === "cursor")?.watchDir &&
-          <div className="detail-info-message">
-            <p>Cursor contrails might take up to 1 minute to appear</p>
-          </div>
-          }
-          </>
-        )}
-
-        {hasOpenCode && project.sources?.find(s => s.type === "opencode")?.watchDir && (
-          <div className="detail-card">
-            <div className="detail-card-icon">
-              <FolderOpen size={18} />
-            </div>
-            <div className="detail-card-content" style={{ flex: 1 }}>
-              <span className="detail-card-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                Watching Directory
-                <img src={opencodeLogo} alt="OpenCode" style={{ height: '20px', width: '20px', objectFit: 'contain', borderRadius: '4px' }} title="OpenCode" />
-              </span>
-              <span className="detail-card-value mono">{project.sources?.find(s => s.type === "opencode")?.watchDir}</span>
-            </div>
-
-            {onEdit && (
-              <div style={{ display: 'flex', gap: '4px', opacity: 0.7 }}>
-                <button className="btn btn-outline btn-sm" onClick={() => onEdit(project, 'opencode')} title="Edit watching directory">
-                  Edit <Pencil size={13} />
-                </button>
-                {(hasVSCode || hasClaude || hasCursor) && onUpdateProject && (
-                  <button className="btn btn-ghost btn-sm" style={{ padding: '0 6px', color: 'var(--red)' }} onClick={() => handleRemoveAgent('opencode')} title="Remove OpenCode">
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {(!hasVSCode || !hasClaude || !hasCursor || !hasOpenCode) && onEdit && (
+        {configuredAgents.length < AGENTS.length && onEdit && (
             <button className="btn btn-outline btn-sm" style={{ width: 'fit-content', alignSelf: 'center' }} onClick={() => onEdit(project)}>+ Configure new agent</button>
         )}
 
@@ -1158,6 +1072,7 @@ function ChatFileRow({ file, onShowDetails, onProcessed, outputDir, onIgnore, on
   }
 
   const currentCategory = categories?.find((c) => c.id === file.categoryId);
+  const fileAgent = AGENTS.find((agent) => agent.type === file.sourceType);
 
   return (
     <div className={`chat-file-row ${isParsed ? "chat-file-row-parsed" : ""}`}>
@@ -1168,11 +1083,8 @@ function ChatFileRow({ file, onShowDetails, onProcessed, outputDir, onIgnore, on
           ? <CheckCircle2 size={14} style={{ color: "orange" }} />
           : null}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', marginLeft: '2px', marginRight: '6px' }} title={file.sourceType === 'vscode' ? 'GitHub Copilot' : file.sourceType === 'claudecode' ? 'Claude Code' : file.sourceType === 'cursor' ? 'Cursor' : file.sourceType === 'opencode' ? 'OpenCode' : ''}>
-        {file.sourceType === 'vscode' && <img src={copilotLogo} alt="GitHub Copilot" className="icon-invert" style={{ height: '20px', width: '20px', objectFit: 'contain' }} />}
-        {file.sourceType === 'claudecode' && <img src={claudeLogo} alt="Claude Code" style={{ height: '18px', width: '26px', objectFit: 'contain' }} />}
-        {file.sourceType === 'cursor' && <img src={cursorLogo} alt="Cursor" style={{ height: '18px', width: '18px', objectFit: 'contain', borderRadius: '4px' }} />}
-        {file.sourceType === 'opencode' && <img src={opencodeLogo} alt="OpenCode" style={{ height: '18px', width: '18px', objectFit: 'contain', borderRadius: '4px' }} />}
+      <div style={{ display: 'flex', alignItems: 'center', marginLeft: '2px', marginRight: '6px' }} title={fileAgent?.label ?? ''}>
+        {fileAgent && <img src={fileAgent.logo} alt={fileAgent.label} className={fileAgent.logoClass ?? undefined} style={fileAgent.rowLogo} />}
       </div>
       <span className="chat-file-name chat-file-name-clickable" title={file.filePath} onClick={onShowDetails}>{getFileDisplayName(file)}</span>
 
