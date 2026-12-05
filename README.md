@@ -15,7 +15,7 @@
 <i>Contrails, short for "condensation trails", are the trails left behind by aircrafts at high altitudes.</i>
 
 Contrails is an opensource app (macOS, Windows and Linux) that:
-1. Watches your coding agent sessions _(VS Code Copilot, Claude Code, Cursor, and OpenCode)_
+1. Watches your coding agent sessions _(VS Code Copilot, Claude Code, Cursor, OpenCode, and Codex)_
 2. Parses them into readable Markdown
 3. Saves them into your project repositories.
 
@@ -41,6 +41,7 @@ When working on a related feature in the future, you can reference relevant cont
 | **Claude Code** | Scans `~/.claude/projects/` for session files | Signal watcher on `~/contrails/hook-signals/` via Stop hook | JSONL transcript |
 | **Cursor** | Scans `workspaceStorage/` for per-workspace `state.vscdb` files | `fsnotify` on per-workspace storage + global `globalStorage/` directory (debounced 2 s) | SQLite — per-workspace `ItemTable` for composer list + global `cursorDiskKV` for `composerData:*` + `bubbleId:*` keys |
 | **OpenCode** | Scans `~/.local/share/opencode/opencode.db` for sessions grouped by working directory | `fsnotify` on the OpenCode data directory (`opencode.db` + WAL sidecars, debounced 2 s) | SQLite — `session` (or `session_v2` on 2.0.x) + `session_message` (message parts embedded in JSON) |
+| **Codex** | Scans `$CODEX_HOME/sessions/` (default `~/.codex`) for rollout files, grouped by the working directory recorded in each file | `fsnotify` on the Codex root, `sessions/`, and recent day folders (debounced 2 s), plus a one-minute store check | JSONL rollout — `session_meta`, `event_msg`, and `response_item` lines; archived files move to `archived_sessions/`, user titles live in `session_index.jsonl` |
 
 ## Installation
 
@@ -76,12 +77,12 @@ When working on a related feature in the future, you can reference relevant cont
 
 ## Features
 
-- **Auto-discovery** - Finds projects with agent chat sessions automatically. VS Code and Cursor workspaces are resolved via `workspace.json`; Claude Code projects are discovered from `~/.claude/projects/`; OpenCode projects are grouped from the working directory recorded in its database
+- **Auto-discovery** - Finds projects with agent chat sessions automatically. VS Code and Cursor workspaces are resolved via `workspace.json`; Claude Code projects are discovered from `~/.claude/projects/`; OpenCode projects are grouped from the working directory recorded in its database; Codex projects are grouped from the `cwd` recorded in each rollout file
 - **Filesystem watching** - Uses `fsnotify` to detect new or modified VS Code chat sessions instantly
 - **Signal-based capture** - Claude Code sessions are captured via a Stop hook that writes signal files when a session ends
 - **Deleted session handling** - When a chat session file is deleted, the corresponding Markdown is flagged with a deletion banner rather than removed
 - **Smart parsing** - Preserves the order of text, thinking blocks, tool calls, and file edits exactly as they occurred during the conversation
-- **Multi-agent projects** - A single project can have VS Code Copilot, Claude Code, Cursor, and OpenCode sources simultaneously
+- **Multi-agent projects** - A single project can have VS Code Copilot, Claude Code, Cursor, OpenCode, and Codex sources simultaneously
 - **Markdown output** - Generates clean `.md` files
 - **Project management** - Track multiple workspaces, rename them, pause/resume watching
 - **Persistent state** - Projects list persists across restarts; selected project stored in localStorage
@@ -122,13 +123,27 @@ contrails/
 │   │   ├── parser.go        # Cursor SQLite cursorDiskKV → ParsedSession (composerData + bubbleId keys)
 │   │   ├── scanner.go       # Scan workspaceStorage for per-workspace state.vscdb files
 │   │   └── types.go         # Cursor raw types (composerData, bubble, capabilityType, etc.)
-│   └── opencode/
-│       ├── driver.go        # AgentDriver impl — fsnotify on the OpenCode data dir (debounced), ProcessAll
-│       ├── parser.go        # OpenCode SQLite (session + session_message) → ParsedSession
-│       ├── scanner.go       # Scan the session table for working directories and their sessions
-│       ├── types.go         # OpenCode v2 raw types (session row, message row, content parts)
-│       ├── schema.go        # Picks the session table: session or session_v2
-│       └── paths.go         # XDG data dir + opencode.db resolution
+│   ├── opencode/
+│   │   ├── driver.go        # AgentDriver impl — fsnotify on the OpenCode data dir (debounced), ProcessAll
+│   │   ├── parser.go        # OpenCode SQLite (session + session_message) → ParsedSession
+│   │   ├── scanner.go       # Scan the session table for working directories and their sessions
+│   │   ├── types.go         # OpenCode v2 raw types (session row, message row, content parts)
+│   │   ├── schema.go        # Picks the session table: session or session_v2
+│   │   └── paths.go         # XDG data dir + opencode.db resolution
+│   └── codex/
+│       ├── driver.go        # AgentDriver impl — store watcher window, ProcessAll, seen-session deletion sweep
+│       ├── parser.go        # Codex JSONL rollout → ParsedSession (reverts, forks, subagents, titles)
+│       ├── scanner.go       # Browse cwd projects + cached session signatures
+│       ├── paths.go         # CODEX_HOME + rollout file name resolution
+│       ├── rollout.go       # Forward and backward rollout line readers
+│       ├── types.go         # Codex wire types for lines, session_meta, turn_context, event_msg
+│       ├── meta.go          # First-line session metadata (thread, cwd, fork, history mode)
+│       ├── index.go         # session_index.jsonl title reader
+│       ├── items.go         # item_completed → MessagePart mappers
+│       ├── turns.go         # Turn assembler from history records
+│       ├── history.go       # Paginated rollout lines → typed records
+│       ├── fallback.go      # Rejected-command and subagent-answer fallbacks
+│       └── subagents.go     # One-level child session nesting
 └── frontend/
     └── src/
         ├── App.tsx              # Root component: sidebar + main layout
@@ -164,6 +179,7 @@ contrails/
 | `agent/claudecode/` | Claude Code `AgentDriver` — manages hook lifecycle and signal watching, JSONL transcript parser, project scanner (`~/.claude/projects/`), Stop hook installer, periodic hook enforcer |
 | `agent/cursor/` | Cursor `AgentDriver` — watches per-workspace + global `state.vscdb` via fsnotify (2 s debounce), SQLite parser that reads composer list from per-workspace `ItemTable` and conversation data (`composerData:*` + `bubbleId:*` keys) from global `cursorDiskKV`, workspace scanner |
 | `agent/opencode/` | OpenCode `AgentDriver` — watches the global OpenCode data directory (`opencode.db` + WAL sidecars) via fsnotify (2 s debounce), SQLite parser that reads `session` (or `session_v2`) + `session_message` (ordered by `seq`, full history with compaction markers, nested subagents), directory scanner, XDG/`OPENCODE_DB` path resolution |
+| `agent/codex/` | Codex `AgentDriver` — watches the store root, `sessions/`, and recent day folders via fsnotify (2 s debounce) with a one-minute store check, JSONL rollout parser (reverts, forks, nested subagents, titles), cwd project scanner with session signatures, persisted seen set for deleted sessions |
 
 ### Frontend (React + TypeScript)
 
@@ -171,7 +187,7 @@ contrails/
 |------|---------------|
 | `useProjects.ts` | Centralized state hook — loads projects, listens for watcher events, auto-processes on file changes, persists selection to localStorage |
 | `ProjectList.tsx` | Sidebar list with inline rename, status dots (green = watching), context menu (rename, pause, process, remove) |
-| `AddProjectDialog.tsx` | Agent-aware project setup — browse auto-detected VS Code, Claude Code, Cursor, and OpenCode workspaces, configure name + output dir |
+| `AddProjectDialog.tsx` | Agent-aware project setup — browse auto-detected VS Code, Claude Code, Cursor, OpenCode, and Codex workspaces, configure name + output dir |
 | `ProjectDetail.tsx` | Shows watch/output paths, status badge, manual process button |
 
 ## How It Works
@@ -214,6 +230,16 @@ contrails/
 3. **Parse** — Cursor uses two SQLite databases. The per-workspace `state.vscdb` stores the composer list in an `ItemTable` under key `composer.composerData`. The global `state.vscdb` (in `globalStorage/` under the Cursor config directory) stores conversation data in a `cursorDiskKV` table. Each composer session has a `composerData:<id>` key with metadata and a `fullConversationHeadersOnly` array that provides the authoritative message order. Individual messages are stored as `bubbleId:<composerId>:<bubbleId>` keys. The parser reads bubbles in header order: `type=1` → user message, `type=2` → AI message. Rich content (tool calls, thinking blocks, code) is decoded from typed capability fields (`capabilityType` 15 = tool call, 30 = thinking block).
 
 4. **Output** — Same Markdown format and output directory as VS Code and Claude Code. Title is taken from the composer's `name` field when available.
+
+### Codex
+
+1. **Add a project** — Codex writes one JSONL "rollout" file per session under `$CODEX_HOME/sessions/YYYY/MM/DD/` (default `$CODEX_HOME` is `~/.codex`). The app reads the first `session_meta` line of each file and groups sessions by the `cwd` recorded there, so browsing shows the project folders Codex actually ran in. Archived sessions live in `archived_sessions/` and still count; user-given titles are read from `session_index.jsonl`.
+
+2. **Watch** — `fsnotify` monitors the Codex root, `sessions/`, and only the recent day folders for today and yesterday, debounced by 2 seconds. A one-minute check of the whole store (`sessions/`, `archived_sessions/`, and the title index) catches resumed old sessions, archive moves, and deletions without holding a file handle on every historical day folder.
+
+3. **Parse** — Each rollout is turned into turns from its `session_meta`, `event_msg` turn markers and completed items, with `response_item` lines supplying a rejected command's call and subagent answers that the item stream misses. Reverts join the thread's earlier files, forks name the parent title in the header, and subagent sessions are nested under the call that started them. The title comes from `session_index.jsonl`, then the first user message, then the created time. Reasoning text appears only when `model_reasoning_summary = "detailed"` is set in the Codex config (`~/.codex/config.toml`); even then Codex records a short heading per step, not the full internal trace.
+
+   Compressed `.jsonl.zst` files are skipped when listing sessions, and older "legacy" rollout files are listed with an "Older Codex format, not supported yet" placeholder. Neither is parsed into a full contrail yet.
 
 ## Development Prerequisites
 
@@ -322,7 +348,7 @@ Contributions are welcome! Here's how to get started:
 
 Found a bug? Please [open an issue](https://github.com/ThreePalmTrees/Contrails/issues/new) with the following details:
 
-- **Agent:** Which coding agent is affected (VS Code Copilot, Claude Code, Cursor)
+- **Agent:** Which coding agent is affected (VS Code Copilot, Claude Code, Cursor, OpenCode, or Codex)
 - **Contrails version:** Shown in the About dialog (`Contrails` → `About Contrails`)
 - **Steps to reproduce:** A clear, numbered list of actions that trigger the issue
 - **Expected behavior:** What you expected to happen
