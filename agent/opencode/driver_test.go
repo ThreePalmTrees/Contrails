@@ -206,6 +206,54 @@ func TestWatcherTracksAbsoluteOpenCodeDB(t *testing.T) {
 	writeAndExpectNoChangeTo(t, filepath.Join(dbDir, "notes.txt"), recorder.changes)
 }
 
+// TestWatcherTracksRelativeOpenCodeDB checks that a relative OPENCODE_DB is
+// watched where dbPath resolves it: a plain file in the data directory and a
+// database in a subfolder whose WAL sidecar is written.
+func TestWatcherTracksRelativeOpenCodeDB(t *testing.T) {
+	cases := []struct {
+		name     string
+		override string
+		target   string
+	}{
+		{"data directory", "work.db", "work.db"},
+		{"subfolder wal", "sub/x.db", "sub/x.db-wal"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("HOME", filepath.Join(root, "home"))
+			t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+
+			dir, err := dataDir()
+			if err != nil {
+				t.Fatalf("dataDir: %v", err)
+			}
+			dbFile := filepath.Join(dir, filepath.FromSlash(tc.override))
+			if err := os.MkdirAll(filepath.Dir(dbFile), 0o755); err != nil {
+				t.Fatalf("creating database directory: %v", err)
+			}
+			if err := os.WriteFile(dbFile, nil, 0o644); err != nil {
+				t.Fatalf("creating database: %v", err)
+			}
+			t.Setenv("OPENCODE_DB", tc.override)
+
+			recorder := newChangeRecorder()
+			driver := NewDriver(recorder, testLogger{})
+
+			workspacePath := filepath.Join(root, "workspace")
+			if err := driver.Activate("", workspacePath, ""); err != nil {
+				t.Fatalf("Activate: %v", err)
+			}
+			defer driver.Deactivate(workspacePath, "")
+
+			target := filepath.Join(dir, filepath.FromSlash(tc.target))
+			writeAndExpectChange(t, target, recorder.changes)
+			expectSource(t, recorder.sources)
+		})
+	}
+}
+
 // TestWatcherIgnoresMemoryDatabase checks that :memory: watches nothing and
 // logs one warning.
 func TestWatcherIgnoresMemoryDatabase(t *testing.T) {

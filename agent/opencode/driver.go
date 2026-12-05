@@ -70,7 +70,7 @@ func NewDriver(handler agent.ChangeHandler, logger agent.Logger) *Driver {
 				})
 				return nil
 			}
-			if filepath.IsAbs(override) {
+			if override != "" {
 				path, err := dbPath()
 				if err != nil {
 					agent.LogWarningf(logger, "OpenCode: cannot resolve database path: %v", err)
@@ -259,21 +259,24 @@ func isOpenCodeDBEvent(event fsnotify.Event) bool {
 	return false
 }
 
-// openCodeDBOverrideBase returns the base name of the database named by an
-// absolute OPENCODE_DB, or "" when the override is absent, relative, or
-// in-memory.
+// openCodeDBOverrideBase returns the base name of the database named by
+// OPENCODE_DB, or "" when the override is absent or in-memory. A relative
+// override is resolved through dbPath so its subfolder is included.
 func openCodeDBOverrideBase() string {
-	override := os.Getenv("OPENCODE_DB")
-	if !filepath.IsAbs(override) {
+	if os.Getenv("OPENCODE_DB") == "" {
 		return ""
 	}
-	return filepath.Base(override)
+	path, err := dbPath()
+	if err != nil || path == ":memory:" {
+		return ""
+	}
+	return filepath.Base(path)
 }
 
 // isOpenCodeDBOverrideEvent reports whether an fsnotify event is a write to
-// the database named by an absolute OPENCODE_DB or one of its WAL sidecars.
-// That database can have any name, so its base name is matched exactly
-// rather than by the opencode prefix used inside the data directory.
+// the database named by OPENCODE_DB or one of its WAL sidecars. That database
+// can have any name, so its base name is matched exactly rather than by the
+// opencode prefix used inside the data directory.
 func isOpenCodeDBOverrideEvent(event fsnotify.Event, base string) bool {
 	if base == "" || event.Op&(fsnotify.Write|fsnotify.Create) == 0 {
 		return false
