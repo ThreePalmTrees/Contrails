@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"contrails/agent"
+	"contrails/agent/fswatch"
 
-	"github.com/bep/debounce"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -27,18 +27,13 @@ var _ agent.AgentDriver = (*Driver)(nil)
 
 // Driver is the Cursor agent driver.
 type Driver struct {
-	// mu protects all fields below.
+	// mu protects workspaceDirs and lastTimestamps.
 	mu sync.Mutex
-	// registered maps workspacePath → its watch directory and registration
-	// count. A workspace can be registered by more than one project; the
-	// watch is dropped only when the last registration goes. An empty
-	// watchDir means no directory was resolved (workspace not found in
-	// workspaceStorage).
-	registered  map[string]*workspaceRegistration
-	watchedDirs map[string]int // dir path → reference count
-	fsWatcher   *fsnotify.Watcher
-	stopCh      chan struct{}
-	doneCh      chan struct{}
+	// workspaceDirs maps workspacePath to the folder watched for it and the
+	// number of registrations holding that folder. The entry is dropped when
+	// the workspace's last registration goes.
+	workspaceDirs map[string]*workspaceFolder
+	watcher       *fswatch.Watcher
 
 	// lastTimestamps tracks the lastUpdatedAt value (Unix ms) we last
 	// processed for each composer ID. Used to skip unchanged sessions.
@@ -48,23 +43,38 @@ type Driver struct {
 	logger        agent.Logger
 }
 
-// workspaceRegistration is one workspace's watch directory and the number of
-// projects currently registered for it.
-type workspaceRegistration struct {
-	watchDir string
-	count    int
+// workspaceFolder is one workspace's watch directory and registration count.
+type workspaceFolder struct {
+	dir   string
+	count int
 }
 
 // NewDriver creates a Cursor driver. handler receives database-change
 // notifications; logger is used for non-fatal warnings.
 func NewDriver(handler agent.ChangeHandler, logger agent.Logger) *Driver {
-	return &Driver{
+	d := &Driver{
 		changeHandler:  handler,
 		logger:         logger,
-		registered:     make(map[string]*workspaceRegistration),
-		watchedDirs:    make(map[string]int),
+		workspaceDirs:  make(map[string]*workspaceFolder),
 		lastTimestamps: make(map[string]int64),
 	}
+	d.watcher = fswatch.New(fswatch.Options{
+		OnChange: func() {
+			d.changeHandler.OnSourceChanged(sourceType)
+		},
+		Filter: func(_ *fswatch.Watcher, event fsnotify.Event) bool {
+			return isCursorDBEvent(event)
+		},
+		Folders: func() []string {
+			if dir := globalStorageDir(); dir != "" {
+				return []string{dir}
+			}
+			return nil
+		},
+		Logger: logger,
+		Name:   "Cursor",
+	})
+	return d
 }
 
 // Setup is a no-op for Cursor — no hooks or directories need to be created.
@@ -87,23 +97,16 @@ func (d *Driver) Activate(_, workspacePath, _ string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	if reg, already := d.registered[workspacePath]; already {
-		reg.count++
-		return nil
+	folder, ok := d.workspaceDirs[workspacePath]
+	if !ok {
+		folder = &workspaceFolder{dir: watchDir}
+		d.workspaceDirs[workspacePath] = folder
 	}
-	d.registered[workspacePath] = &workspaceRegistration{watchDir: watchDir, count: 1}
+	folder.count++
 
-	// Start watcher on first registration.
-	if d.fsWatcher == nil {
-		if err := d.startWatcherLocked(); err != nil {
-			agent.LogWarningf(d.logger, "Cursor database watcher failed to start: %v", err)
-			// Non-fatal: ProcessAll still works without real-time watching.
-		}
-	}
-
-	// Add the per-workspace dir to the running watcher.
-	if watchDir != "" && d.fsWatcher != nil {
-		d.addWatchDirLocked(watchDir)
+	d.watcher.Register(workspacePath)
+	if folder.dir != "" {
+		d.watcher.Add(folder.dir)
 	}
 
 	return nil
@@ -120,22 +123,19 @@ func (d *Driver) Deactivate(workspacePath, _ string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	reg, ok := d.registered[workspacePath]
+	folder, ok := d.workspaceDirs[workspacePath]
 	if !ok {
 		return
 	}
-	reg.count--
-	if reg.count > 0 {
-		return
-	}
-	delete(d.registered, workspacePath)
 
-	if reg.watchDir != "" && d.fsWatcher != nil {
-		d.removeWatchDirLocked(reg.watchDir)
+	if folder.dir != "" {
+		d.watcher.Remove(folder.dir)
 	}
+	d.watcher.Unregister(workspacePath)
 
-	if len(d.registered) == 0 && d.fsWatcher != nil {
-		d.stopWatcherLocked()
+	folder.count--
+	if folder.count == 0 {
+		delete(d.workspaceDirs, workspacePath)
 	}
 }
 
@@ -230,7 +230,7 @@ func (d *Driver) ProcessAll(sourceDir, outputDir string, callbacks agent.Process
 	return count, nil
 }
 
-// --- Watcher internals ---
+// --- Watch folder resolution ---
 
 // resolveWatchDir finds the workspaceStorage subdirectory for the given
 // workspacePath and returns the directory containing its state.vscdb.
@@ -248,101 +248,7 @@ func resolveWatchDir(workspacePath string) string {
 	return ""
 }
 
-// addWatchDirLocked adds dir to the fsnotify watcher, tracking a reference
-// count so that shared directories are only removed when the last user goes.
-// Must be called with d.mu held.
-func (d *Driver) addWatchDirLocked(dir string) {
-	d.watchedDirs[dir]++
-	if d.watchedDirs[dir] == 1 {
-		if err := d.fsWatcher.Add(dir); err != nil {
-			agent.LogWarningf(d.logger, "Cursor: failed to watch %s: %v", dir, err)
-		}
-	}
-}
-
-// removeWatchDirLocked decrements the reference count for dir and removes it
-// from the watcher when the count reaches zero.
-// Must be called with d.mu held.
-func (d *Driver) removeWatchDirLocked(dir string) {
-	d.watchedDirs[dir]--
-	if d.watchedDirs[dir] <= 0 {
-		delete(d.watchedDirs, dir)
-		_ = d.fsWatcher.Remove(dir)
-	}
-}
-
 // globalStorageDir is defined in paths_darwin.go / paths_windows.go
-
-// startWatcherLocked starts the fsnotify watcher and its event loop.
-// Must be called with d.mu held.
-func (d *Driver) startWatcherLocked() error {
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		return fmt.Errorf("creating fsnotify watcher: %w", err)
-	}
-
-	d.fsWatcher = w
-	d.stopCh = make(chan struct{})
-	d.doneCh = make(chan struct{})
-
-	// Always watch the global state.vscdb — this is where bubble (message)
-	// content is written on every Cursor interaction, regardless of workspace.
-	if dir := globalStorageDir(); dir != "" {
-		if err := w.Add(dir); err != nil {
-			agent.LogWarningf(d.logger, "Cursor: failed to watch global storage dir: %v", err)
-		}
-	}
-
-	// Debounce: Cursor writes the WAL and/or main DB file in rapid bursts.
-	// Wait 2 s of inactivity before notifying the handler to avoid
-	// hammering the database while Cursor is actively writing.
-	debounced := debounce.New(2 * time.Second)
-
-	go func() {
-		defer close(d.doneCh)
-		for {
-			select {
-			case <-d.stopCh:
-				return
-			case event, ok := <-w.Events:
-				if !ok {
-					return
-				}
-				if isCursorDBEvent(event) {
-					debounced(func() { d.changeHandler.OnSourceChanged(sourceType) })
-				}
-			case err, ok := <-w.Errors:
-				if !ok {
-					return
-				}
-				agent.LogWarningf(d.logger, "Cursor watcher error: %v", err)
-			}
-		}
-	}()
-
-	return nil
-}
-
-// stopWatcherLocked stops the database file watcher and waits for the event
-// loop goroutine to exit. Must be called with d.mu held.
-func (d *Driver) stopWatcherLocked() {
-	if d.fsWatcher == nil {
-		return
-	}
-
-	close(d.stopCh)
-	d.fsWatcher.Close()
-
-	// Release the lock while waiting so the event goroutine can proceed.
-	d.mu.Unlock()
-	<-d.doneCh
-	d.mu.Lock()
-
-	d.fsWatcher = nil
-	d.stopCh = nil
-	d.doneCh = nil
-	d.watchedDirs = make(map[string]int)
-}
 
 // isCursorDBEvent reports whether an fsnotify event is a write to a
 // state.vscdb file or its WAL companion.

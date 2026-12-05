@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"contrails/agent"
+	"contrails/agent/fswatch"
 
-	"github.com/bep/debounce"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -21,24 +21,19 @@ const sourceType = "opencode"
 // Driver implements agent.AgentDriver for OpenCode.
 //
 // The OpenCode database is global — one file holds every project's sessions
-// — so a single fsnotify watcher on the data directory serves all registered
-// projects, and Activate/Deactivate only toggle a directory filter.
+// — so a single file watcher on the data directory serves all registered
+// projects, and Activate/Deactivate only count projects.
 //
 // Style: Verify Interface Compliance (go-style-guide.md)
 var _ agent.AgentDriver = (*Driver)(nil)
 
 // Driver is the OpenCode agent driver.
 type Driver struct {
-	// mu protects all fields below.
+	// mu protects lastTimestamps.
 	mu sync.Mutex
-	// registered maps project directory → registration count. A workspace
-	// can be registered by more than one project; the watcher stops only
-	// when the last one goes. The global database is watched once,
-	// regardless of how many are registered.
-	registered map[string]int
-	fsWatcher  *fsnotify.Watcher
-	stopCh     chan struct{}
-	doneCh     chan struct{}
+	// watcher watches the global OpenCode data directory once for every
+	// registered project.
+	watcher *fswatch.Watcher
 
 	// lastTimestamps tracks the lastActivityAt value (Unix ms) processed
 	// for each session ID. Used to skip unchanged sessions.
@@ -51,12 +46,30 @@ type Driver struct {
 // NewDriver creates an OpenCode driver. handler receives database-change
 // notifications; logger is used for non-fatal warnings.
 func NewDriver(handler agent.ChangeHandler, logger agent.Logger) *Driver {
-	return &Driver{
+	d := &Driver{
 		changeHandler:  handler,
 		logger:         logger,
-		registered:     make(map[string]int),
 		lastTimestamps: make(map[string]int64),
 	}
+	d.watcher = fswatch.New(fswatch.Options{
+		OnChange: func() {
+			d.changeHandler.OnSourceChanged(sourceType)
+		},
+		Filter: func(_ *fswatch.Watcher, event fsnotify.Event) bool {
+			return isOpenCodeDBEvent(event)
+		},
+		Folders: func() []string {
+			dir, err := dataDir()
+			if err != nil {
+				agent.LogWarningf(logger, "OpenCode: cannot resolve data directory: %v", err)
+				return nil
+			}
+			return []string{dir}
+		},
+		Logger: logger,
+		Name:   "OpenCode",
+	})
+	return d
 }
 
 // Setup is a no-op for OpenCode — it has no hook system.
@@ -74,17 +87,7 @@ func (d *Driver) Activate(_, workspacePath, _ string) error {
 		return nil
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	d.registered[workspacePath]++
-
-	if d.fsWatcher == nil {
-		if err := d.startWatcherLocked(); err != nil {
-			agent.LogWarningf(d.logger, "OpenCode database watcher failed to start: %v", err)
-			// Non-fatal: ProcessAll still works without real-time watching.
-		}
-	}
+	d.watcher.Register(workspacePath)
 
 	return nil
 }
@@ -96,22 +99,7 @@ func (d *Driver) Deactivate(workspacePath, _ string) {
 		return
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	count, ok := d.registered[workspacePath]
-	if !ok {
-		return
-	}
-	if count > 1 {
-		d.registered[workspacePath] = count - 1
-		return
-	}
-	delete(d.registered, workspacePath)
-
-	if len(d.registered) == 0 && d.fsWatcher != nil {
-		d.stopWatcherLocked()
-	}
+	d.watcher.Unregister(workspacePath)
 }
 
 // ProcessAll enumerates sessions for the given directory, parses each one,
@@ -206,77 +194,6 @@ func (d *Driver) recordTimestamp(sessionID string, timestamp int64) {
 	d.mu.Lock()
 	d.lastTimestamps[sessionID] = timestamp
 	d.mu.Unlock()
-}
-
-// startWatcherLocked starts the fsnotify watcher on the OpenCode data
-// directory and its event loop. Must be called with d.mu held.
-func (d *Driver) startWatcherLocked() error {
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		return fmt.Errorf("creating fsnotify watcher: %w", err)
-	}
-
-	d.fsWatcher = w
-	d.stopCh = make(chan struct{})
-	d.doneCh = make(chan struct{})
-
-	// One global database serves every project, so a single watch on the
-	// data directory covers the stable opencode.db and every
-	// channel-suffixed database with its WAL sidecars.
-	if dir, err := dataDir(); err != nil {
-		agent.LogWarningf(d.logger, "OpenCode: cannot resolve data directory: %v", err)
-	} else if err := w.Add(dir); err != nil {
-		agent.LogWarningf(d.logger, "OpenCode: failed to watch data directory %s: %v", dir, err)
-	}
-
-	// Debounce: SQLite writes the main file and the WAL in rapid bursts.
-	// Wait 2 s of inactivity before notifying the handler to avoid hammering
-	// the database while OpenCode is actively writing.
-	debounced := debounce.New(2 * time.Second)
-
-	go func() {
-		defer close(d.doneCh)
-		for {
-			select {
-			case <-d.stopCh:
-				return
-			case event, ok := <-w.Events:
-				if !ok {
-					return
-				}
-				if isOpenCodeDBEvent(event) {
-					debounced(func() { d.changeHandler.OnSourceChanged(sourceType) })
-				}
-			case err, ok := <-w.Errors:
-				if !ok {
-					return
-				}
-				agent.LogWarningf(d.logger, "OpenCode watcher error: %v", err)
-			}
-		}
-	}()
-
-	return nil
-}
-
-// stopWatcherLocked stops the database file watcher and waits for the event
-// loop goroutine to exit. Must be called with d.mu held.
-func (d *Driver) stopWatcherLocked() {
-	if d.fsWatcher == nil {
-		return
-	}
-
-	close(d.stopCh)
-	d.fsWatcher.Close()
-
-	// Release the lock while waiting so the event goroutine can proceed.
-	d.mu.Unlock()
-	<-d.doneCh
-	d.mu.Lock()
-
-	d.fsWatcher = nil
-	d.stopCh = nil
-	d.doneCh = nil
 }
 
 // isOpenCodeDBEvent reports whether an fsnotify event is a write to an
