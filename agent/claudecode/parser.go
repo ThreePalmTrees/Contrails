@@ -31,6 +31,14 @@ func isMessageLineType(lineType string) bool {
 	return lineType == "user" || lineType == "assistant"
 }
 
+// metadataSkipTypes lists JSONL line types that carry no session metadata.
+// The session metadata scan picks the first line outside this set.
+var metadataSkipTypes = map[string]bool{
+	"queue-operation":       true,
+	"file-history-snapshot": true,
+	"progress":              true,
+}
+
 // ParseFile reads and parses a Claude Code JSONL transcript file.
 // It walks lines sequentially, grouping user and assistant turns into
 // ParsedMessage values. Tool use blocks within assistant messages are
@@ -74,11 +82,11 @@ func (parser *Parser) ParseFile(filePath string) (*agent.ParsedSession, error) {
 		Agent: "Claude Code",
 	}
 
-	// Extract session-level metadata from the first message line.
+	// Extract session-level metadata from the first non-noise line.
 	// Some early lines (e.g., permission-mode) carry a sessionId but
 	// no timestamp, so we keep scanning until we find both.
 	for _, line := range lines {
-		if !isMessageLineType(line.Type) {
+		if metadataSkipTypes[line.Type] {
 			continue
 		}
 		if session.SessionID == "" && line.SessionID != "" {

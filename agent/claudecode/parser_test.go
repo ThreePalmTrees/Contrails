@@ -162,6 +162,9 @@ func TestParser_ParseFile_IgnoresStoredAPIRequestLines(t *testing.T) {
 	if parsed.CreatedAt != cleanParsed.CreatedAt {
 		t.Errorf("CreatedAt = %q, want %q", parsed.CreatedAt, cleanParsed.CreatedAt)
 	}
+	if parsed.SessionID != cleanParsed.SessionID {
+		t.Errorf("SessionID = %q, want %q", parsed.SessionID, cleanParsed.SessionID)
+	}
 
 	for _, message := range parsed.Messages {
 		if strings.Contains(message.Content, "<system-reminder>") {

@@ -1,5 +1,5 @@
-{"type":"api-request","uuid":"request-early","sessionId":"session-api-blob","timestamp":"2026-04-01T09:59:00.000Z","message":{"role":"user","content":[{"type":"text","text":"Stored early request copy"}]}}
 {"type":"user","uuid":"user-001","parentUuid":null,"sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"First question"}]}}
+{"type":"api-request","uuid":"request-first","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:00.500Z","message":{"role":"user","content":[{"type":"text","text":"Stored first request copy"}]}}
 {"type":"api-request-blob","uuid":"blob-001","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"Copied request\n<system-reminder>Do not show this reminder.</system-reminder>"}]}}
 {"type":"assistant","uuid":"asst-001","parentUuid":"user-001","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:02.000Z","message":{"role":"assistant","model":"claude-sonnet-4-20250514","content":[{"type":"text","text":"First answer"}],"stop_reason":"end_turn"}}
 {"type":"api-request-blob","uuid":"blob-002","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:03.000Z","message":{"role":"assistant","content":[{"type":"text","text":"First answer"}]}}
