@@ -67,7 +67,13 @@ func (app *App) registerStoreDrivers() {
 	if err != nil {
 		logWarningf(app.logger, "Codex: cannot resolve store: %v", err)
 	} else {
-		app.drivers[AgentSourceCodex] = codex.NewDriver(store, app, app.logger)
+		seenFile := ""
+		if projectsPath, pathErr := app.projectsFilePath(); pathErr != nil {
+			logWarningf(app.logger, "Codex: cannot resolve config directory: %v", pathErr)
+		} else {
+			seenFile = filepath.Join(filepath.Dir(projectsPath), "codex-seen.json")
+		}
+		app.drivers[AgentSourceCodex] = codex.NewDriver(store, seenFile, app, app.logger)
 	}
 }
 
@@ -633,6 +639,11 @@ func (app *App) makeProcessCallbacks(projectID string) agent.ProcessCallbacks {
 		},
 		ShouldSkip: func(filePath string) bool {
 			return app.IsChatIgnored(projectID, filePath)
+		},
+		OnSessionGone: func(sessionID, outputDir string) {
+			if err := app.HandleDeletedFile(sessionID, outputDir); err != nil {
+				logWarningf(app.logger, "failed to flag deleted session %s: %v", sessionID, err)
+			}
 		},
 		Filters: app.getContrailFilters(),
 	}

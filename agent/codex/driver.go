@@ -4,6 +4,7 @@
 package codex
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -55,8 +56,11 @@ type Driver struct {
 
 	changeHandler agent.ChangeHandler
 	logger        agent.Logger
+	seenFile      string
 
 	mu             sync.Mutex
+	seen           map[string]map[string]bool
+	seenDirty      bool
 	watcher        *fswatch.Watcher
 	window         map[string]bool
 	lastSignatures map[signatureKey]string
@@ -73,15 +77,19 @@ type Driver struct {
 	beforeParse   func()
 }
 
-// NewDriver creates a Codex driver. handler receives store-change
-// notifications; logger is used for non-fatal warnings.
-func NewDriver(store Store, handler agent.ChangeHandler, logger agent.Logger) *Driver {
-	return &Driver{
+// NewDriver creates a Codex driver. seenFile persists the thread ids this
+// driver wrote per output folder; an empty path keeps them in memory only.
+// handler receives store-change notifications; logger is used for non-fatal
+// warnings.
+func NewDriver(store Store, seenFile string, handler agent.ChangeHandler, logger agent.Logger) *Driver {
+	driver := &Driver{
 		store:          store,
 		parser:         NewParser(store),
 		scanner:        newScanner(store),
 		changeHandler:  handler,
 		logger:         logger,
+		seenFile:       seenFile,
+		seen:           make(map[string]map[string]bool),
 		window:         make(map[string]bool),
 		lastSignatures: make(map[signatureKey]string),
 		runs:           make(map[processKey]*runState),
@@ -90,6 +98,8 @@ func NewDriver(store Store, handler agent.ChangeHandler, logger agent.Logger) *D
 		debounce:       2 * time.Second,
 		checkInterval:  time.Minute,
 	}
+	driver.loadSeen()
+	return driver
 }
 
 // Parser returns the shared Codex session parser.
@@ -113,6 +123,134 @@ func (d *Driver) ListSessions(watchDir string) ([]agent.SessionSummary, error) {
 		return nil, fmt.Errorf("codex: listing sessions: %w", err)
 	}
 	return summaries, nil
+}
+
+// loadSeen reads the persisted per-output seen set. A missing or broken file
+// starts empty and logs once.
+func (d *Driver) loadSeen() {
+	if d.seenFile == "" {
+		return
+	}
+	data, err := os.ReadFile(d.seenFile)
+	if err != nil {
+		d.logWarningf("cannot read seen-session file %s: %v (starting empty)", d.seenFile, err)
+		return
+	}
+	var stored map[string][]string
+	if err := json.Unmarshal(data, &stored); err != nil {
+		d.logWarningf("cannot parse seen-session file %s: %v (starting empty)", d.seenFile, err)
+		return
+	}
+	for outputDir, ids := range stored {
+		set := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			if id != "" {
+				set[id] = true
+			}
+		}
+		if len(set) > 0 {
+			d.seen[outputDir] = set
+		}
+	}
+}
+
+// saveSeen writes the seen set when it changed.
+func (d *Driver) saveSeen() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.seenFile == "" || !d.seenDirty {
+		return
+	}
+
+	stored := make(map[string][]string, len(d.seen))
+	for outputDir, set := range d.seen {
+		ids := make([]string, 0, len(set))
+		for id := range set {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		if len(ids) > 0 {
+			stored[outputDir] = ids
+		}
+	}
+	data, err := json.MarshalIndent(stored, "", "  ")
+	if err != nil {
+		d.logWarningf("cannot encode seen-session file: %v", err)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(d.seenFile), 0o755); err != nil {
+		d.logWarningf("cannot create seen-session directory: %v", err)
+		return
+	}
+	if err := os.WriteFile(d.seenFile, data, 0o644); err != nil {
+		d.logWarningf("cannot write seen-session file %s: %v", d.seenFile, err)
+		return
+	}
+	d.seenDirty = false
+}
+
+// recordSeen remembers that this output folder has a contrail for threadID.
+func (d *Driver) recordSeen(outputDir, threadID string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	set := d.seen[outputDir]
+	if set == nil {
+		set = make(map[string]bool)
+		d.seen[outputDir] = set
+	}
+	if !set[threadID] {
+		set[threadID] = true
+		d.seenDirty = true
+	}
+}
+
+// sweepSeen reports and drops ids this output folder wrote that the whole
+// store no longer has. It skips the sweep when sessions/ is missing or the
+// scan fails.
+func (d *Driver) sweepSeen(outputDir string, onGone func(string, string)) {
+	info, err := os.Stat(d.store.sessionsDir())
+	if err != nil || !info.IsDir() {
+		return
+	}
+	sessions, err := d.scanner.scan()
+	if err != nil {
+		return
+	}
+
+	present := make(map[string]bool, len(sessions))
+	for _, session := range sessions {
+		present[session.id] = true
+	}
+
+	d.mu.Lock()
+	set := d.seen[outputDir]
+	if len(set) == 0 {
+		d.mu.Unlock()
+		return
+	}
+	var gone []string
+	for id := range set {
+		if !present[id] {
+			gone = append(gone, id)
+		}
+	}
+	sort.Strings(gone)
+	for _, id := range gone {
+		delete(set, id)
+		d.seenDirty = true
+	}
+	if len(set) == 0 {
+		delete(d.seen, outputDir)
+	}
+	d.mu.Unlock()
+
+	for _, id := range gone {
+		if onGone != nil {
+			onGone(id, outputDir)
+		}
+	}
 }
 
 // Activate registers a project's watch directory and starts the store
@@ -448,11 +586,15 @@ func (d *Driver) processOnce(sourceDir, outputDir string, callbacks agent.Proces
 		}
 
 		d.recordSignature(key, info.signature)
+		d.recordSeen(outputDir, info.id)
 		count++
 		if callbacks.OnFileProcessed != nil {
 			callbacks.OnFileProcessed(filepath.Base(outputPath), time.Since(start).Milliseconds())
 		}
 	}
+
+	d.sweepSeen(outputDir, callbacks.OnSessionGone)
+	d.saveSeen()
 	return count, nil
 }
 

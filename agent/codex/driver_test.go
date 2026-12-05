@@ -41,7 +41,7 @@ func (r *driverChangeRecorder) OnSourceChanged(source string) {
 }
 
 func newTestDriver(root string) *Driver {
-	return NewDriver(NewStore(root), driverNoopHandler{}, driverTestLogger{})
+	return NewDriver(NewStore(root), "", driverNoopHandler{}, driverTestLogger{})
 }
 
 func TestDriver_ProcessAllWritesAndSkips(t *testing.T) {
@@ -380,7 +380,7 @@ func TestDriver_WatcherReportsNewRollout(t *testing.T) {
 	}
 
 	recorder := newDriverChangeRecorder()
-	driver := NewDriver(NewStore(root), recorder, driverTestLogger{})
+	driver := NewDriver(NewStore(root), "", recorder, driverTestLogger{})
 	fixed := time.Date(2026, 12, 5, 12, 0, 0, 0, time.Local)
 	driver.now = func() time.Time { return fixed }
 	driver.debounce = 20 * time.Millisecond

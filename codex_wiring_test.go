@@ -93,6 +93,27 @@ func TestPreviewChatFile_CodexSession(t *testing.T) {
 	}
 }
 
+func TestMakeProcessCallbacks_OnSessionGoneFlagsContrail(t *testing.T) {
+	app := newTestApp(t)
+	outputDir := t.TempDir()
+	writeContrail(t, outputDir, codexWiringThread, 1700000000000)
+
+	callbacks := app.makeProcessCallbacks("project-codex")
+	if callbacks.OnSessionGone == nil {
+		t.Fatal("makeProcessCallbacks did not set OnSessionGone")
+	}
+	callbacks.OnSessionGone(codexWiringThread, outputDir)
+
+	content, err := os.ReadFile(filepath.Join(outputDir, codexWiringThread+".md"))
+	if err != nil {
+		t.Fatalf("reading contrail: %v", err)
+	}
+	want := "> ⚠️ **This chat session has been deleted.**"
+	if !strings.HasPrefix(string(content), want) {
+		t.Errorf("contrail does not start with %q:\n%s", want, content)
+	}
+}
+
 func TestBrowseCodexProjects(t *testing.T) {
 	app, _, workspace := setupCodexApp(t)
 

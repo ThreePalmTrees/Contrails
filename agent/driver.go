@@ -18,6 +18,11 @@ type ProcessCallbacks struct {
 	// May be nil (no files skipped).
 	ShouldSkip func(filePath string) bool
 
+	// OnSessionGone is called when a session this driver wrote is no longer
+	// present. outputDir identifies the contrail folder to flag.
+	// May be nil.
+	OnSessionGone func(sessionID, outputDir string)
+
 	// Filters controls which kinds of parsed content (thinking blocks,
 	// tool calls, sub-agent content) are written to the contrail file.
 	// Drivers apply these filters between parse and write.
