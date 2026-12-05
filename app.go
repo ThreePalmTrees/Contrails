@@ -15,6 +15,7 @@ import (
 
 	"contrails/agent"
 	"contrails/agent/claudecode"
+	"contrails/agent/codex"
 	"contrails/agent/cursor"
 	"contrails/agent/opencode"
 	"contrails/agent/vscode"
@@ -61,6 +62,13 @@ func NewApp() *App {
 func (app *App) registerStoreDrivers() {
 	app.drivers[AgentSourceCursor] = cursor.NewDriver(app, app.logger)
 	app.drivers[AgentSourceOpenCode] = opencode.NewDriver(app, app.logger)
+
+	store, err := codex.DefaultStore()
+	if err != nil {
+		logWarningf(app.logger, "Codex: cannot resolve store: %v", err)
+	} else {
+		app.drivers[AgentSourceCodex] = codex.NewDriver(store, app, app.logger)
+	}
 }
 
 // startup is called when the app starts
@@ -882,7 +890,7 @@ func (app *App) GetVersion() string {
 }
 
 // ProcessSingleFile processes a single chat session file.
-// sourceType must be "vscode", "claudecode", "cursor", or "opencode".
+// sourceType must be "vscode", "claudecode", "cursor", "opencode", or "codex".
 func (app *App) ProcessSingleFile(filePath, sourceType, outputDir string) (string, error) {
 	result, _, err := app.processFileWithSource(filePath, sourceType, outputDir)
 	return result, err
@@ -1050,7 +1058,7 @@ func (app *App) parserFor(sourceType string) agent.SessionParser {
 }
 
 // processFileWithSource parses and writes a session using the parser of the
-// driver registered for sourceType ("vscode", "claudecode", "cursor", or "opencode").
+// driver registered for sourceType ("vscode", "claudecode", "cursor", "opencode", or "codex").
 func (app *App) processFileWithSource(filePath, sourceType, outputDir string) (string, time.Duration, error) {
 	start := time.Now()
 
@@ -1777,7 +1785,7 @@ func (app *App) BrowseCursorProjects() ([]cursor.ScannedProject, error) {
 	return cursor.BrowseProjects()
 }
 
-// OnSourceChanged is called by store-backed drivers (Cursor, OpenCode, later
+// OnSourceChanged is called by store-backed drivers (Cursor, OpenCode,
 // Codex) whenever their data store changes. It triggers incremental
 // processing for every active project that has a source of sourceType.
 //
@@ -1846,6 +1854,22 @@ func (app *App) OnSourceChanged(sourceType string) {
 // most-recent activity first.
 func (app *App) BrowseOpenCodeProjects() ([]opencode.ScannedProject, error) {
 	return opencode.BrowseProjects()
+}
+
+// --- Codex Integration ---
+
+// BrowseCodexProjects scans the Codex store for working directories that have
+// at least one top-level session.
+func (app *App) BrowseCodexProjects() ([]codex.ScannedProject, error) {
+	driver, ok := app.drivers[AgentSourceCodex]
+	if !ok || driver == nil {
+		return nil, fmt.Errorf("codex driver is not registered")
+	}
+	codexDriver, ok := driver.(*codex.Driver)
+	if !ok {
+		return nil, fmt.Errorf("codex driver is not a Codex driver")
+	}
+	return codexDriver.BrowseProjects()
 }
 
 // ProcessAllSessions iterates every source attached to a project and

@@ -18,6 +18,10 @@ export function BrowseClaudeCodeProjects() {
   return window['go']['main']['App']['BrowseClaudeCodeProjects']();
 }
 
+export function BrowseCodexProjects() {
+  return window['go']['main']['App']['BrowseCodexProjects']();
+}
+
 export function BrowseCursorProjects() {
   return window['go']['main']['App']['BrowseCursorProjects']();
 }

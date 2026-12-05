@@ -32,12 +32,13 @@ const (
 	AgentSourceClaudeCode AgentSourceType = "claudecode"
 	AgentSourceCursor     AgentSourceType = "cursor"
 	AgentSourceOpenCode   AgentSourceType = "opencode"
+	AgentSourceCodex      AgentSourceType = "codex"
 )
 
 // AgentSource describes one agent data source attached to a project.
 type AgentSource struct {
-	Type     AgentSourceType `json:"type"`               // "vscode" | "claudecode" | "cursor" | "opencode"
-	WatchDir string          `json:"watchDir,omitempty"` // VS Code: chatSessions/ dir; Claude Code: empty (signal-based); Cursor/OpenCode: workspace directory
+	Type     AgentSourceType `json:"type"`               // "vscode" | "claudecode" | "cursor" | "opencode" | "codex"
+	WatchDir string          `json:"watchDir,omitempty"` // VS Code: chatSessions/ dir; Claude Code: empty (signal-based); Cursor/OpenCode/Codex: workspace directory
 }
 
 // Category represents a user-defined category for organizing processed contrails.
@@ -94,7 +95,7 @@ type FileProcessedEvent struct {
 type ChatFileInfo struct {
 	FileName        string `json:"fileName"`
 	FilePath        string `json:"filePath"`
-	SourceType      string `json:"sourceType"` // "vscode" | "claudecode" | "cursor" | "opencode"
+	SourceType      string `json:"sourceType"` // "vscode" | "claudecode" | "cursor" | "opencode" | "codex"
 	Parsed          bool   `json:"parsed"`
 	PartiallyParsed bool   `json:"partiallyParsed"`
 	Title           string `json:"title"`

@@ -1640,6 +1640,12 @@ func TestAppOnSourceChanged(t *testing.T) {
 			registerDriver: true,
 		},
 		{
+			name:           "codex",
+			sourceType:     AgentSourceCodex,
+			foreignType:    AgentSourceOpenCode,
+			registerDriver: true,
+		},
+		{
 			name:           "no driver registered",
 			sourceType:     AgentSourceCursor,
 			foreignType:    AgentSourceOpenCode,

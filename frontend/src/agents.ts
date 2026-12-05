@@ -1,8 +1,9 @@
 import { Project } from "./types";
-import { BrowseCursorProjects, BrowseOpenCodeProjects } from "../wailsjs/go/main/App";
-import { cursor as cursorModel, opencode as opencodeModel } from "../wailsjs/go/models";
+import { BrowseCodexProjects, BrowseCursorProjects, BrowseOpenCodeProjects } from "../wailsjs/go/main/App";
+import { codex as codexModel, cursor as cursorModel, opencode as opencodeModel } from "../wailsjs/go/models";
 import copilotLogo from "./assets/images/gh-copilot.png";
 import claudeLogo from "./assets/images/claude.png";
+import codexLogo from "./assets/images/codex.svg";
 import cursorLogo from "./assets/images/cursor.png";
 import opencodeLogo from "./assets/images/opencode.png";
 
@@ -30,6 +31,16 @@ const browseCursor: Scanner = async () => {
 const browseOpenCode: Scanner = async () => {
   const projects = await BrowseOpenCodeProjects();
   return (projects ?? []).map((p: opencodeModel.ScannedProject) => ({
+    directory: p.directory,
+    displayName: p.displayName,
+    sessionCount: p.sessionCount,
+    lastActivityAt: p.lastActivityAt,
+  }));
+};
+
+const browseCodex: Scanner = async () => {
+  const projects = await BrowseCodexProjects();
+  return (projects ?? []).map((p: codexModel.ScannedProject) => ({
     directory: p.directory,
     displayName: p.displayName,
     sessionCount: p.sessionCount,
@@ -104,7 +115,23 @@ const opencode = {
   note: null,
 } as const;
 
-export const AGENTS = [vscode, claudecode, cursor, opencode] as const;
+const codex = {
+  type: "codex",
+  label: "Codex",
+  logo: codexLogo,
+  logoClass: "icon-invert",
+  changeEvent: "codex:changed",
+  scanner: browseCodex,
+  toggleAlt: null,
+  toggleLogo: { height: "34px", width: "34px", objectFit: "contain", borderRadius: "4px" },
+  summaryLogo: { height: "24px", width: "24px", objectFit: "contain", borderRadius: "4px" },
+  cardLogo: { height: "20px", width: "20px", objectFit: "contain", borderRadius: "4px" },
+  rowLogo: { height: "18px", width: "18px", objectFit: "contain", borderRadius: "4px" },
+  badgeLogo: { height: "18px", width: "18px", objectFit: "contain", borderRadius: "4px" },
+  note: null,
+} as const;
+
+export const AGENTS = [vscode, claudecode, cursor, opencode, codex] as const;
 
 export type AgentType = (typeof AGENTS)[number]["type"];
 
