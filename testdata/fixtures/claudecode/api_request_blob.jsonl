@@ -1,0 +1,14 @@
+{"type":"api-request","uuid":"request-early","sessionId":"session-api-blob","timestamp":"2026-04-01T09:59:00.000Z","message":{"role":"user","content":[{"type":"text","text":"Stored early request copy"}]}}
+{"type":"user","uuid":"user-001","parentUuid":null,"sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"First question"}]}}
+{"type":"api-request-blob","uuid":"blob-001","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"Copied request\n<system-reminder>Do not show this reminder.</system-reminder>"}]}}
+{"type":"assistant","uuid":"asst-001","parentUuid":"user-001","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:02.000Z","message":{"role":"assistant","model":"claude-sonnet-4-20250514","content":[{"type":"text","text":"First answer"}],"stop_reason":"end_turn"}}
+{"type":"api-request-blob","uuid":"blob-002","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:03.000Z","message":{"role":"assistant","content":[{"type":"text","text":"First answer"}]}}
+{"type":"api-request-blob","uuid":"blob-003","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:04.000Z","message":{"role":"system","content":"System context copy"}}
+{"type":"user","uuid":"user-002","parentUuid":"asst-001","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:05.000Z","message":{"role":"user","content":[{"type":"text","text":"Second question"}]}}
+{"type":"api-request-blob","uuid":"blob-004","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:06.000Z","message":{"role":"user","content":[{"type":"text","text":"Second question"}]}}
+{"type":"assistant","uuid":"asst-002","parentUuid":"user-002","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:07.000Z","message":{"role":"assistant","model":"claude-sonnet-4-20250514","content":[{"type":"text","text":"Second answer"}],"stop_reason":"end_turn"}}
+{"type":"api-request-blob","uuid":"blob-005","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:08.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Second answer"}]}}
+{"type":"api-request","uuid":"request-001","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:09.000Z","message":{"role":"user","content":[{"type":"text","text":"Stored API request copy"}]}}
+{"type":"attachment","uuid":"attachment-001","sessionId":"session-api-blob","timestamp":"2026-04-01T10:00:10.000Z","attachment":{"type":"task_reminder","content":[],"itemCount":0}}
+{"type":"ai-title","uuid":"title-001","sessionId":"session-api-blob","timestamp":"2026-04-01T10:05:00.000Z","aiTitle":"First question"}
+{"type":"data-flow-records","uuid":"flow-001","sessionId":"session-api-blob","timestamp":"2026-04-01T10:06:00.000Z","records":[]}

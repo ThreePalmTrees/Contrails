@@ -1,6 +1,7 @@
 package claudecode
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -123,6 +124,108 @@ func TestParser_ParseFile_NoiseFiltering(t *testing.T) {
 		if message.Role != "user" && message.Role != "assistant" {
 			t.Errorf("Unexpected message role %q — noise should be filtered", message.Role)
 		}
+	}
+}
+
+func TestParser_ParseFile_IgnoresStoredAPIRequestLines(t *testing.T) {
+	fixturePath := filepath.Join("..", "..", "testdata", "fixtures", "claudecode", "api_request_blob.jsonl")
+	cleanPath := filepath.Join(t.TempDir(), "api_request_blob_clean.jsonl")
+	writeClaudeCodeFixtureWithoutTypes(t, fixturePath, cleanPath, map[string]bool{
+		"api-request":       true,
+		"api-request-blob":  true,
+		"attachment":        true,
+		"ai-title":          true,
+		"data-flow-records": true,
+	})
+
+	parsed, err := (&Parser{}).ParseFile(fixturePath)
+	if err != nil {
+		t.Fatalf("ParseFile failed: %v", err)
+	}
+	cleanParsed, err := (&Parser{}).ParseFile(cleanPath)
+	if err != nil {
+		t.Fatalf("ParseFile clean fixture failed: %v", err)
+	}
+
+	if len(parsed.Messages) != 4 {
+		t.Fatalf("Expected 4 messages, got %d", len(parsed.Messages))
+	}
+	if !reflect.DeepEqual(parsed.Messages, cleanParsed.Messages) {
+		t.Errorf("Messages with stored request lines = %+v, want %+v", parsed.Messages, cleanParsed.Messages)
+	}
+	if parsed.Title != cleanParsed.Title {
+		t.Errorf("Title = %q, want %q", parsed.Title, cleanParsed.Title)
+	}
+	if parsed.LastMessageAt != cleanParsed.LastMessageAt {
+		t.Errorf("LastMessageAt = %q, want %q", parsed.LastMessageAt, cleanParsed.LastMessageAt)
+	}
+	if parsed.CreatedAt != cleanParsed.CreatedAt {
+		t.Errorf("CreatedAt = %q, want %q", parsed.CreatedAt, cleanParsed.CreatedAt)
+	}
+
+	for _, message := range parsed.Messages {
+		if strings.Contains(message.Content, "<system-reminder>") {
+			t.Errorf("Message content should not contain stored system reminder: %q", message.Content)
+		}
+		for _, part := range message.Parts {
+			if strings.Contains(part.Content, "<system-reminder>") {
+				t.Errorf("Message part should not contain stored system reminder: %q", part.Content)
+			}
+		}
+	}
+
+	lastDate, err := ExtractLastMessageDate(fixturePath)
+	if err != nil {
+		t.Fatalf("ExtractLastMessageDate failed: %v", err)
+	}
+	cleanLastDate, err := ExtractLastMessageDate(cleanPath)
+	if err != nil {
+		t.Fatalf("ExtractLastMessageDate clean fixture failed: %v", err)
+	}
+	if lastDate != cleanLastDate {
+		t.Errorf("ExtractLastMessageDate = %d, want %d", lastDate, cleanLastDate)
+	}
+
+	if !HasContent(fixturePath) {
+		t.Error("HasContent = false, want true")
+	}
+	if HasContent(fixturePath) != HasContent(cleanPath) {
+		t.Error("HasContent differs from the fixture without stored request lines")
+	}
+	if ExtractTitle(fixturePath) != ExtractTitle(cleanPath) {
+		t.Errorf("ExtractTitle = %q, want %q", ExtractTitle(fixturePath), ExtractTitle(cleanPath))
+	}
+}
+
+// writeClaudeCodeFixtureWithoutTypes copies a JSONL fixture, dropping lines
+// whose type is in skipTypes, so a test can compare a session with and
+// without lines that must not appear as messages.
+func writeClaudeCodeFixtureWithoutTypes(t *testing.T, sourcePath, destPath string, skipTypes map[string]bool) {
+	t.Helper()
+	data, err := os.ReadFile(sourcePath)
+	if err != nil {
+		t.Fatalf("Reading fixture: %v", err)
+	}
+
+	var kept []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var record struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("Unmarshalling fixture line: %v", err)
+		}
+		if skipTypes[record.Type] {
+			continue
+		}
+		kept = append(kept, line)
+	}
+
+	if err := os.WriteFile(destPath, []byte(strings.Join(kept, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("Writing clean fixture: %v", err)
 	}
 }
 

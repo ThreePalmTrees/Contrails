@@ -22,12 +22,13 @@ var _ agent.SessionParser = (*Parser)(nil)
 // Parser implements agent.SessionParser for Claude Code sessions.
 type Parser struct{}
 
-// noisyLineTypes lists JSONL line types that carry no user-visible content
-// and should be skipped during parsing. Note: "progress" lines are handled
-// separately to extract subagent web searches before skipping.
-var noisyLineTypes = map[string]bool{
-	"queue-operation":       true,
-	"file-history-snapshot": true,
+// isMessageLineType reports whether a JSONL line type can carry a
+// user-visible message. Every other type is skipped, including stored API
+// request copies ("api-request", "api-request-blob") whose message fields
+// would otherwise be read as chat turns. Note: "progress" lines are handled
+// separately to extract subagent activity before skipping.
+func isMessageLineType(lineType string) bool {
+	return lineType == "user" || lineType == "assistant"
 }
 
 // ParseFile reads and parses a Claude Code JSONL transcript file.
@@ -73,11 +74,11 @@ func (parser *Parser) ParseFile(filePath string) (*agent.ParsedSession, error) {
 		Agent: "Claude Code",
 	}
 
-	// Extract session-level metadata from the first non-noise lines.
+	// Extract session-level metadata from the first message line.
 	// Some early lines (e.g., permission-mode) carry a sessionId but
 	// no timestamp, so we keep scanning until we find both.
 	for _, line := range lines {
-		if noisyLineTypes[line.Type] || line.Type == "progress" {
+		if !isMessageLineType(line.Type) {
 			continue
 		}
 		if session.SessionID == "" && line.SessionID != "" {
@@ -95,6 +96,9 @@ func (parser *Parser) ParseFile(filePath string) (*agent.ParsedSession, error) {
 
 	// Find the last timestamp for LastMessageAt
 	for i := len(lines) - 1; i >= 0; i-- {
+		if !isMessageLineType(lines[i].Type) {
+			continue
+		}
 		if lines[i].Timestamp != "" {
 			session.LastMessageAt = agent.FormatISO8601Timestamp(lines[i].Timestamp)
 			break
@@ -120,13 +124,10 @@ func (parser *Parser) ParseFile(filePath string) (*agent.ParsedSession, error) {
 			continue
 		}
 
-		// Skip other noisy line types
-		if noisyLineTypes[line.Type] {
-			continue
-		}
-
-		// Skip system lines (hook summaries, turn duration)
-		if line.Type == "system" {
+		// Skip every type that is not a user or assistant turn, including
+		// stored API request copies and system lines (hook summaries, turn
+		// duration).
+		if !isMessageLineType(line.Type) {
 			continue
 		}
 
@@ -708,15 +709,19 @@ func ExtractLastMessageDate(filePath string) (int64, error) {
 			continue
 		}
 		var record struct {
-			Timestamp string          `json:"timestamp"`
-			IsMeta    bool            `json:"isMeta,omitempty"`
+			Type      string           `json:"type"`
+			Timestamp string           `json:"timestamp"`
+			IsMeta    bool             `json:"isMeta,omitempty"`
 			Message   *json.RawMessage `json:"message,omitempty"`
 		}
 		if err := json.Unmarshal(line, &record); err != nil {
 			continue
 		}
-		// Skip lines that the parser filters out — meta lines and
-		// local command messages (e.g. /exit, command stdout).
+		// Skip lines that the parser filters out — non-message types,
+		// meta lines and local command messages (e.g. /exit, command stdout).
+		if !isMessageLineType(record.Type) {
+			continue
+		}
 		if record.IsMeta {
 			continue
 		}
@@ -763,7 +768,7 @@ func HasContent(filePath string) bool {
 		if err := json.Unmarshal(line, &record); err != nil {
 			continue
 		}
-		if record.Message == nil || record.Message.Role != "user" {
+		if !isMessageLineType(record.Type) || record.Message == nil || record.Message.Role != "user" {
 			continue
 		}
 		if isToolResultContent(record.Message.Content) {
@@ -806,7 +811,7 @@ func ExtractTitle(filePath string) string {
 		if err := json.Unmarshal(line, &record); err != nil {
 			continue
 		}
-		if record.Type != "assistant" && record.Type != "user" {
+		if !isMessageLineType(record.Type) {
 			continue
 		}
 		if record.Message.Role != "user" {
