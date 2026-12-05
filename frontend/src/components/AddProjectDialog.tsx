@@ -4,26 +4,14 @@ import { WorkspaceInfo, Project, AgentSource } from "../types";
 import {
   BrowseWorkspaceStorages,
   BrowseClaudeCodeProjects,
-  BrowseCursorProjects,
-  BrowseOpenCodeProjects,
   SelectOutputDir,
   GetDefaultOutputDir,
   ValidateOutputDir,
   GetWorkspaceStoragePath,
 } from "../../wailsjs/go/main/App";
-import { claudecode, cursor, opencode } from "../../wailsjs/go/models";
-import { AGENTS, AgentType, defaultEditTab, getAgentWatchDir } from "../agents";
-import copilotLogo from "../assets/images/gh-copilot.png";
-import claudeLogo from "../assets/images/claude.png";
-import cursorLogo from "../assets/images/cursor.png";
-import opencodeLogo from "../assets/images/opencode.png";
-
-/** Show only the last 2 directory segments of a path (e.g. "/workspaceStorage/abc123") */
-function shortenPath(fullPath: string): string {
-  const parts = fullPath.replace(/\/+$/, "").split("/");
-  if (parts.length <= 2) return fullPath;
-  return "…/" + parts.slice(-2).join("/");
-}
+import { claudecode } from "../../wailsjs/go/models";
+import { AGENTS, AgentType, CLAUDECODE_AGENT, SCANNED_AGENTS, ScannedAgent, ScannedDirectory, VSCODE_AGENT, defaultEditTab, getAgentWatchDir } from "../agents";
+import { ScannedDirectoryTab, shortenPath } from "./ScannedDirectoryTab";
 
 type AgentTab = AgentType;
 
@@ -34,6 +22,15 @@ interface Props {
   existingProject?: Project;
   editTargetTab?: AgentType | "output";
 }
+
+interface ScannedAgentState {
+  projects: ScannedDirectory[];
+  loading: boolean;
+  search: string;
+  selected: ScannedDirectory | null;
+}
+
+const EMPTY_SCANNED_STATE: ScannedAgentState = { projects: [], loading: false, search: "", selected: null };
 
 export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingProject, editTargetTab }: Props) {
   const [step, setStep] = useState<"sources" | "configure">(editTargetTab === "output" ? "configure" : "sources");
@@ -54,17 +51,8 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
   const [claudeSearch, setClaudeSearch] = useState("");
   const [selectedClaude, setSelectedClaude] = useState<claudecode.ScannedProject | null>(null);
 
-  // Cursor state
-  const [cursorProjects, setCursorProjects] = useState<cursor.ScannedProject[]>([]);
-  const [cursorLoading, setCursorLoading] = useState(false);
-  const [cursorSearch, setCursorSearch] = useState("");
-  const [selectedCursor, setSelectedCursor] = useState<cursor.ScannedProject | null>(null);
-
-  // OpenCode state
-  const [opencodeProjects, setOpencodeProjects] = useState<opencode.ScannedProject[]>([]);
-  const [opencodeLoading, setOpencodeLoading] = useState(false);
-  const [opencodeSearch, setOpencodeSearch] = useState("");
-  const [selectedOpenCode, setSelectedOpenCode] = useState<opencode.ScannedProject | null>(null);
+  // Scanned-directory state, one entry per agent type (Cursor, OpenCode, later Codex)
+  const [scanned, setScanned] = useState<Record<string, ScannedAgentState>>({});
 
   // Configure step
   const [name, setName] = useState("");
@@ -74,16 +62,23 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
   const [outputDirError, setOutputDirError] = useState("");
   const [validatingDir, setValidatingDir] = useState(false);
 
+  const scannedState = (type: AgentType): ScannedAgentState => scanned[type] ?? EMPTY_SCANNED_STATE;
+
+  const updateScanned = (type: AgentType, patch: Partial<ScannedAgentState>) => {
+    setScanned((prev) => ({
+      ...prev,
+      [type]: { ...EMPTY_SCANNED_STATE, ...prev[type], ...patch },
+    }));
+  };
+
   useEffect(() => {
     GetWorkspaceStoragePath().then(setStoragePath).catch(() => {});
   }, []);
 
   useEffect(() => {
     if (existingProject) {
-      const vscodeSource = existingProject.sources?.find(s => s.type === "vscode")?.watchDir || (!existingProject.sources ? existingProject.watchDir : undefined);
-      const claudeSource = existingProject.sources?.find(s => s.type === "claudecode")?.watchDir;
-      const cursorSource = existingProject.sources?.find(s => s.type === "cursor")?.watchDir;
-      const opencodeSource = existingProject.sources?.find(s => s.type === "opencode")?.watchDir;
+      const vscodeSource = existingProject.sources?.find(s => s.type === VSCODE_AGENT.type)?.watchDir || (!existingProject.sources ? existingProject.watchDir : undefined);
+      const claudeSource = existingProject.sources?.find(s => s.type === CLAUDECODE_AGENT.type)?.watchDir;
 
       if (vscodeSource) {
         setSelectedVSCode({
@@ -102,21 +97,24 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
           sessionCount: 0
         } as claudecode.ScannedProject);
       }
-      if (cursorSource) {
-        setSelectedCursor({
-          workspacePath: cursorSource,
-          displayName: existingProject.name,
-          composerCount: 0,
-          lastActivityAt: 0,
-        } as cursor.ScannedProject);
+
+      const existingScanned: Record<string, ScannedAgentState> = {};
+      for (const agent of SCANNED_AGENTS) {
+        const watchDir = getAgentWatchDir(existingProject, agent.type);
+        if (watchDir) {
+          existingScanned[agent.type] = {
+            ...EMPTY_SCANNED_STATE,
+            selected: {
+              directory: watchDir,
+              displayName: existingProject.name,
+              sessionCount: 0,
+              lastActivityAt: 0,
+            },
+          };
+        }
       }
-      if (opencodeSource) {
-        setSelectedOpenCode({
-          directory: opencodeSource,
-          displayName: existingProject.name,
-          sessionCount: 0,
-          lastActivityAt: 0,
-        } as opencode.ScannedProject);
+      if (Object.keys(existingScanned).length > 0) {
+        setScanned((prev) => ({ ...prev, ...existingScanned }));
       }
 
       setName(existingProject.name);
@@ -166,42 +164,27 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
     }
   };
 
-  const loadCursorProjects = async () => {
-    if (cursorProjects.length > 0) return; // already loaded
-    setCursorLoading(true);
+  const loadScannedProjects = async (agent: ScannedAgent) => {
+    if (scannedState(agent.type).projects.length > 0) return; // already loaded
+    updateScanned(agent.type, { loading: true });
     try {
-      const results = await BrowseCursorProjects();
-      setCursorProjects(results || []);
+      const results = await agent.scanner();
+      updateScanned(agent.type, { projects: results, loading: false });
     } catch (err) {
-      console.error("Failed to browse Cursor projects:", err);
-    } finally {
-      setCursorLoading(false);
-    }
-  };
-
-  const loadOpenCodeProjects = async () => {
-    if (opencodeProjects.length > 0) return; // already loaded
-    setOpencodeLoading(true);
-    try {
-      const results = await BrowseOpenCodeProjects();
-      setOpencodeProjects(results || []);
-    } catch (err) {
-      console.error("Failed to browse OpenCode projects:", err);
-    } finally {
-      setOpencodeLoading(false);
+      console.error(`Failed to browse ${agent.label} projects:`, err);
+      updateScanned(agent.type, { loading: false });
     }
   };
 
   const handleTabClick = (tab: AgentTab) => {
     setActiveTab(tab);
-    if (tab === "vscode") {
+    if (tab === VSCODE_AGENT.type) {
       loadVSCodeWorkspaces();
-    } else if (tab === "claudecode") {
+    } else if (tab === CLAUDECODE_AGENT.type) {
       loadClaudeProjects();
-    } else if (tab === "cursor") {
-      loadCursorProjects();
     } else {
-      loadOpenCodeProjects();
+      const agent = SCANNED_AGENTS.find((a) => a.type === tab);
+      if (agent) loadScannedProjects(agent);
     }
   };
 
@@ -223,42 +206,6 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
     return { available: avail, configured: conf };
   }, [workspaces, vscodeSearch, existingWatchDirs]);
 
-  // Filtered Cursor projects
-  const { available: cursorAvailable, configured: cursorConfigured } = useMemo(() => {
-    const existingSet = new Set(existingWatchDirs);
-    const filtered = cursorProjects.filter((p) =>
-      p.displayName.toLowerCase().includes(cursorSearch.toLowerCase())
-    );
-    const avail: cursor.ScannedProject[] = [];
-    const conf: cursor.ScannedProject[] = [];
-    for (const p of filtered) {
-      if (existingSet.has(p.workspacePath)) {
-        conf.push(p);
-      } else {
-        avail.push(p);
-      }
-    }
-    return { available: avail, configured: conf };
-  }, [cursorProjects, cursorSearch, existingWatchDirs]);
-
-  // Filtered OpenCode projects
-  const { available: opencodeAvailable, configured: opencodeConfigured } = useMemo(() => {
-    const existingSet = new Set(existingWatchDirs);
-    const filtered = opencodeProjects.filter((p) =>
-      p.displayName.toLowerCase().includes(opencodeSearch.toLowerCase())
-    );
-    const avail: opencode.ScannedProject[] = [];
-    const conf: opencode.ScannedProject[] = [];
-    for (const p of filtered) {
-      if (existingSet.has(p.directory)) {
-        conf.push(p);
-      } else {
-        avail.push(p);
-      }
-    }
-    return { available: avail, configured: conf };
-  }, [opencodeProjects, opencodeSearch, existingWatchDirs]);
-
   // Filtered Claude Code projects
   const { available: claudeAvailable, configured: claudeConfigured } = useMemo(() => {
     const existingSet = new Set(existingWatchDirs);
@@ -277,72 +224,74 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
     return { available: avail, configured: conf };
   }, [claudeProjects, claudeSearch, existingWatchDirs]);
 
+  // The picker selection for an agent, in the shape the dialog saves.
+  const selectionFor = (type: AgentType): { displayName: string; watchDir: string; workspacePath: string } | null => {
+    if (type === VSCODE_AGENT.type) {
+      if (!selectedVSCode) return null;
+      return {
+        displayName: selectedVSCode.name,
+        watchDir: selectedVSCode.chatSessionsDir,
+        workspacePath: selectedVSCode.workspacePath || "",
+      };
+    }
+    if (type === CLAUDECODE_AGENT.type) {
+      if (!selectedClaude) return null;
+      return {
+        displayName: selectedClaude.displayName,
+        watchDir: selectedClaude.transcriptDirectory,
+        workspacePath: selectedClaude.projectPath || "",
+      };
+    }
+    const selected = scanned[type]?.selected;
+    if (!selected) return null;
+    return { displayName: selected.displayName, watchDir: selected.directory, workspacePath: selected.directory };
+  };
+
+  // Pre-fill the name from a selection only while no other agent is selected.
+  const prefillName = (type: AgentType, displayName: string, workspacePath: string) => {
+    if (AGENTS.some((agent) => agent.type !== type && selectionFor(agent.type) !== null)) return;
+    setDefaultName(displayName);
+    setWorkspacePath(workspacePath);
+  };
+
   const selectVSCodeWorkspace = (ws: WorkspaceInfo) => {
     setSelectedVSCode(ws);
-    // Pre-fill name from first selection
-    if (!selectedClaude) {
-      setDefaultName(ws.name);
-      setWorkspacePath(ws.workspacePath || "");
-    }
+    prefillName(VSCODE_AGENT.type, ws.name, ws.workspacePath || "");
   };
 
   const selectClaudeProject = (project: claudecode.ScannedProject) => {
     setSelectedClaude(project);
-    // Pre-fill name from first selection
-    if (!selectedVSCode && !selectedCursor) {
-      setDefaultName(project.displayName);
-      setWorkspacePath(project.projectPath || "");
-    }
+    prefillName(CLAUDECODE_AGENT.type, project.displayName, project.projectPath || "");
   };
 
-  const selectCursorProject = (project: cursor.ScannedProject) => {
-    setSelectedCursor(project);
-    // Pre-fill name from first selection
-    if (!selectedVSCode && !selectedClaude) {
-      setDefaultName(project.displayName);
-      setWorkspacePath(project.workspacePath);
-    }
+  const selectScannedProject = (agent: ScannedAgent, project: ScannedDirectory) => {
+    updateScanned(agent.type, { selected: project });
+    prefillName(agent.type, project.displayName, project.directory);
   };
 
-  const selectOpenCodeProject = (project: opencode.ScannedProject) => {
-    setSelectedOpenCode(project);
-    // Pre-fill name from first selection
-    if (!selectedVSCode && !selectedClaude && !selectedCursor) {
-      setDefaultName(project.displayName);
-      setWorkspacePath(project.directory);
-    }
-  };
-
-  const hasAnySelection = selectedVSCode !== null || selectedClaude !== null || selectedCursor !== null || selectedOpenCode !== null;
+  const hasAnySelection = AGENTS.some((agent) => selectionFor(agent.type) !== null);
 
   const hasNewSelection = useMemo(() => {
     if (!existingProject) return false;
-    const vscodeSource = existingProject.sources?.find(s => s.type === "vscode")?.watchDir || (!existingProject.sources ? existingProject.watchDir : undefined);
-    const claudeSource = existingProject.sources?.find(s => s.type === "claudecode")?.watchDir;
-    const cursorSource = existingProject.sources?.find(s => s.type === "cursor")?.watchDir;
-    const opencodeSource = existingProject.sources?.find(s => s.type === "opencode")?.watchDir;
 
-    const currVscode = selectedVSCode?.chatSessionsDir;
-    const currClaude = selectedClaude?.transcriptDirectory;
-    const currCursor = selectedCursor?.workspacePath;
-    const currOpenCode = selectedOpenCode?.directory;
-
+    const sourcesChanged = AGENTS.some((agent) => {
+      const current = selectionFor(agent.type);
+      if (!current || !current.watchDir) return false;
+      return current.watchDir !== getAgentWatchDir(existingProject, agent.type);
+    });
     const currName = name.trim() || defaultName;
-    const sourcesChanged =
-      (currVscode && currVscode !== vscodeSource) ||
-      (currClaude && currClaude !== claudeSource) ||
-      (currCursor && currCursor !== cursorSource) ||
-      (currOpenCode && currOpenCode !== opencodeSource);
     const configChanged = currName !== existingProject.name || outputDir !== existingProject.outputDir;
     return sourcesChanged || configChanged;
-  }, [existingProject, selectedVSCode, selectedClaude, selectedCursor, selectedOpenCode, name, defaultName, outputDir]);
+  }, [existingProject, name, defaultName, outputDir, selectedVSCode, selectedClaude, scanned]);
 
   const goToConfigure = async () => {
     if (!hasAnySelection) return;
 
-    // Derive name and workspace path from selections
-    const derivedName = selectedVSCode?.name || selectedClaude?.displayName || selectedCursor?.displayName || selectedOpenCode?.displayName || "";
-    const derivedWorkspace = selectedVSCode?.workspacePath || selectedClaude?.projectPath || selectedCursor?.workspacePath || selectedOpenCode?.directory || "";
+    // Derive name and workspace path from the first selection in list order
+    const firstSelected = AGENTS.find((agent) => selectionFor(agent.type) !== null);
+    const selection = firstSelected ? selectionFor(firstSelected.type) : null;
+    const derivedName = selection?.displayName || "";
+    const derivedWorkspace = selection?.workspacePath || "";
 
     setName("");
     setDefaultName(derivedName);
@@ -385,19 +334,13 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
     }
     setValidatingDir(false);
 
-    // Build sources array
+    // Build sources array in list order
     const sources: AgentSource[] = [];
-    if (selectedVSCode) {
-      sources.push({ type: "vscode", watchDir: selectedVSCode.chatSessionsDir });
-    }
-    if (selectedClaude) {
-      sources.push({ type: "claudecode", watchDir: selectedClaude.transcriptDirectory });
-    }
-    if (selectedCursor) {
-      sources.push({ type: "cursor", watchDir: selectedCursor.workspacePath });
-    }
-    if (selectedOpenCode) {
-      sources.push({ type: "opencode", watchDir: selectedOpenCode.directory });
+    for (const agent of AGENTS) {
+      const selection = selectionFor(agent.type);
+      if (selection) {
+        sources.push({ type: agent.type, watchDir: selection.watchDir });
+      }
     }
 
     onAdd({
@@ -415,8 +358,6 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
 
   const vscodeNoResults = !vscodeLoading && vscodeAvailable.length === 0 && vscodeConfigured.length === 0;
   const claudeNoResults = !claudeLoading && claudeAvailable.length === 0 && claudeConfigured.length === 0;
-  const cursorNoResults = !cursorLoading && cursorAvailable.length === 0 && cursorConfigured.length === 0;
-  const opencodeNoResults = !opencodeLoading && opencodeAvailable.length === 0 && opencodeConfigured.length === 0;
 
   return (
     <div className="dialog-overlay">
@@ -439,70 +380,35 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
 
             {/* Agent source toggle buttons */}
             <div className="source-toggles">
-              <button
-                className={`source-toggle ${activeTab === "vscode" ? "source-toggle-active" : ""} ${selectedVSCode ? "source-toggle-selected" : ""}`}
-                onClick={() => handleTabClick("vscode")}
-              >
-                {selectedVSCode && <Check size={14} className="source-toggle-check" />}
-                <img src={copilotLogo} alt="VSCode" style={{ height: '38px', width: '38px', objectFit: 'contain' }} className="source-toggle-icon icon-invert" />
-                <span className="source-toggle-label">GitHub Copilot</span>
-              </button>
-
-              <button
-                className={`source-toggle ${activeTab === "claudecode" ? "source-toggle-active" : ""} ${selectedClaude ? "source-toggle-selected" : ""}`}
-                onClick={() => handleTabClick("claudecode")}
-              >
-                {selectedClaude && <Check size={14} className="source-toggle-check" />}
-                <img src={claudeLogo} alt="Claude Code" style={{ height: '38px', width: '50px', objectFit: 'contain' }} className="source-toggle-icon" />
-                <span className="source-toggle-label">Claude Code</span>
-              </button>
-
-              <button
-                className={`source-toggle ${activeTab === "cursor" ? "source-toggle-active" : ""} ${selectedCursor ? "source-toggle-selected" : ""}`}
-                onClick={() => handleTabClick("cursor")}
-              >
-                {selectedCursor && <Check size={14} className="source-toggle-check" />}
-                <img src={cursorLogo} alt="Cursor" style={{ height: '34px', width: '34px', objectFit: 'contain', borderRadius: '4px' }} className="source-toggle-icon" />
-                <span className="source-toggle-label">Cursor</span>
-              </button>
-
-              <button
-                className={`source-toggle ${activeTab === "opencode" ? "source-toggle-active" : ""} ${selectedOpenCode ? "source-toggle-selected" : ""}`}
-                onClick={() => handleTabClick("opencode")}
-              >
-                {selectedOpenCode && <Check size={14} className="source-toggle-check" />}
-                <img src={opencodeLogo} alt="OpenCode" style={{ height: '34px', width: '34px', objectFit: 'contain', borderRadius: '4px' }} className="source-toggle-icon" />
-                <span className="source-toggle-label">OpenCode</span>
-              </button>
+              {AGENTS.map((agent) => {
+                const isSelected = selectionFor(agent.type) !== null;
+                return (
+                  <button
+                    key={agent.type}
+                    className={`source-toggle ${activeTab === agent.type ? "source-toggle-active" : ""} ${isSelected ? "source-toggle-selected" : ""}`}
+                    onClick={() => handleTabClick(agent.type)}
+                  >
+                    {isSelected && <Check size={14} className="source-toggle-check" />}
+                    <img src={agent.logo} alt={agent.toggleAlt ?? agent.label} style={agent.toggleLogo} className={`source-toggle-icon${agent.logoClass ? ` ${agent.logoClass}` : ""}`} />
+                    <span className="source-toggle-label">{agent.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Selection summary */}
-            {(selectedVSCode || selectedClaude || selectedCursor || selectedOpenCode) && (
+            {hasAnySelection && (
               <div className="source-selections">
-                {selectedVSCode && (
-                  <div className="source-selection-item">
-                    <CheckCircle2 size={12} className="configured-check" />
-                    <span>GitHub Copilot: {selectedVSCode.name}</span>
-                  </div>
-                )}
-                {selectedClaude && (
-                  <div className="source-selection-item">
-                    <CheckCircle2 size={12} className="configured-check" />
-                    <span>Claude Code: {selectedClaude.displayName}</span>
-                  </div>
-                )}
-                {selectedCursor && (
-                  <div className="source-selection-item">
-                    <CheckCircle2 size={12} className="configured-check" />
-                    <span>Cursor: {selectedCursor.displayName}</span>
-                  </div>
-                )}
-                {selectedOpenCode && (
-                  <div className="source-selection-item">
-                    <CheckCircle2 size={12} className="configured-check" />
-                    <span>OpenCode: {selectedOpenCode.displayName}</span>
-                  </div>
-                )}
+                {AGENTS.map((agent) => {
+                  const selection = selectionFor(agent.type);
+                  if (!selection) return null;
+                  return (
+                    <div key={agent.type} className="source-selection-item">
+                      <CheckCircle2 size={12} className="configured-check" />
+                      <span>{agent.label}: {selection.displayName}</span>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -704,203 +610,25 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
               </>
             )}
 
-            {/* Cursor project list */}
-            {activeTab === "cursor" && (
-              <>
-                <div className="search-box">
-                  <Search size={14} />
-                  <input
-                    placeholder="Search projects…"
-                    value={cursorSearch}
-                    onChange={(e) => setCursorSearch(e.target.value)}
-                    autoFocus
-                  />
-                </div>
-
-                <div className="workspace-list">
-                  {cursorLoading && (
-                    <div className="workspace-loading">Scanning Cursor projects…</div>
-                  )}
-
-                  {cursorNoResults && !cursorLoading && (
-                    <div className="workspace-empty">
-                      <p>No Cursor projects found</p>
-                      <p className="workspace-empty-hint">
-                        Make sure Cursor has been used with at least one project.
-                      </p>
-                    </div>
-                  )}
-
-                  {cursorAvailable.map((project) => (
-                    <button
-                      key={project.workspacePath}
-                      className={`workspace-item ${selectedCursor?.workspacePath === project.workspacePath ? "workspace-item-active" : ""}`}
-                      onClick={() => selectCursorProject(project)}
-                    >
-                      <div className="workspace-item-info">
-                        <span className="workspace-name">
-                          {project.displayName}
-                          {project.displayName.endsWith(".code-workspace") && (
-                            <span className="badge badge-workspace badge-inline">
-                              <Layers size={10} /> Workspace
-                            </span>
-                          )}
-                        </span>
-                        <span className="workspace-path" title={project.workspacePath}>
-                          {project.composerCount} session{project.composerCount !== 1 ? "s" : ""}
-                          {" · "}
-                          {shortenPath(project.workspacePath)}
-                        </span>
-                      </div>
-                      {selectedCursor?.workspacePath === project.workspacePath ? (
-                        <CheckCircle2 size={14} className="configured-check" />
-                      ) : (
-                        <ChevronRight size={16} />
-                      )}
-                    </button>
-                  ))}
-
-                  {cursorConfigured.length > 0 && (
-                    <>
-                      <div className="workspace-section-label">
-                        <CheckCircle2 size={12} />
-                        Already Configured
-                      </div>
-                      {cursorConfigured.map((project) => {
-                        const isCurrentConfigured = existingProject?.sources?.some(s => s.type === "cursor" && s.watchDir === project.workspacePath);
-                        const isSelected = selectedCursor?.workspacePath === project.workspacePath;
-
-                        return (
-                          <div
-                            key={project.workspacePath}
-                            className={`workspace-item ${isCurrentConfigured ? (isSelected ? "workspace-item-active" : "") : "workspace-item-disabled"}`}
-                            style={isCurrentConfigured ? { cursor: "pointer", opacity: 1 } : {}}
-                            onClick={() => isCurrentConfigured && selectCursorProject(project)}
-                          >
-                            <div className="workspace-item-info">
-                              <span className="workspace-name">
-                                {project.displayName}
-                                {project.displayName.endsWith(".code-workspace") && (
-                                  <span className="badge badge-workspace badge-inline">
-                                    <Layers size={10} /> Workspace
-                                  </span>
-                                )}
-                                {isCurrentConfigured && <span className="badge badge-inline" style={{ marginLeft: 6 }}>Current</span>}
-                              </span>
-                              <span className="workspace-path" title={project.workspacePath}>
-                                {project.composerCount} session{project.composerCount !== 1 ? "s" : ""}
-                                {" · "}
-                                {shortenPath(project.workspacePath)}
-                              </span>
-                            </div>
-                            {isSelected ? (
-                              <CheckCircle2 size={14} className="configured-check" />
-                            ) : isCurrentConfigured ? (
-                              <ChevronRight size={16} />
-                            ) : (
-                              <CheckCircle2 size={14} className="configured-check" />
-                            )}
-                          </div>
-                        );
-                      })}
-                    </>
-                  )}
-                </div>
-              </>
-            )}
-
-            {/* OpenCode project list */}
-            {activeTab === "opencode" && (
-              <>
-                <div className="search-box">
-                  <Search size={14} />
-                  <input
-                    placeholder="Search projects…"
-                    value={opencodeSearch}
-                    onChange={(e) => setOpencodeSearch(e.target.value)}
-                    autoFocus
-                  />
-                </div>
-
-                <div className="workspace-list">
-                  {opencodeLoading && (
-                    <div className="workspace-loading">Scanning OpenCode projects…</div>
-                  )}
-
-                  {opencodeNoResults && !opencodeLoading && (
-                    <div className="workspace-empty">
-                      <p>No OpenCode projects found</p>
-                      <p className="workspace-empty-hint">
-                        Make sure OpenCode has been used with at least one project.
-                      </p>
-                    </div>
-                  )}
-
-                  {opencodeAvailable.map((project) => (
-                    <button
-                      key={project.directory}
-                      className={`workspace-item ${selectedOpenCode?.directory === project.directory ? "workspace-item-active" : ""}`}
-                      onClick={() => selectOpenCodeProject(project)}
-                    >
-                      <div className="workspace-item-info">
-                        <span className="workspace-name">{project.displayName}</span>
-                        <span className="workspace-path" title={project.directory}>
-                          {project.sessionCount} session{project.sessionCount !== 1 ? "s" : ""}
-                          {" · "}
-                          {shortenPath(project.directory)}
-                        </span>
-                      </div>
-                      {selectedOpenCode?.directory === project.directory ? (
-                        <CheckCircle2 size={14} className="configured-check" />
-                      ) : (
-                        <ChevronRight size={16} />
-                      )}
-                    </button>
-                  ))}
-
-                  {opencodeConfigured.length > 0 && (
-                    <>
-                      <div className="workspace-section-label">
-                        <CheckCircle2 size={12} />
-                        Already Configured
-                      </div>
-                      {opencodeConfigured.map((project) => {
-                        const isCurrentConfigured = existingProject?.sources?.some(s => s.type === "opencode" && s.watchDir === project.directory);
-                        const isSelected = selectedOpenCode?.directory === project.directory;
-
-                        return (
-                          <div
-                            key={project.directory}
-                            className={`workspace-item ${isCurrentConfigured ? (isSelected ? "workspace-item-active" : "") : "workspace-item-disabled"}`}
-                            style={isCurrentConfigured ? { cursor: "pointer", opacity: 1 } : {}}
-                            onClick={() => isCurrentConfigured && selectOpenCodeProject(project)}
-                          >
-                            <div className="workspace-item-info">
-                              <span className="workspace-name">
-                                {project.displayName}
-                                {isCurrentConfigured && <span className="badge badge-inline" style={{ marginLeft: 6 }}>Current</span>}
-                              </span>
-                              <span className="workspace-path" title={project.directory}>
-                                {project.sessionCount} session{project.sessionCount !== 1 ? "s" : ""}
-                                {" · "}
-                                {shortenPath(project.directory)}
-                              </span>
-                            </div>
-                            {isSelected ? (
-                              <CheckCircle2 size={14} className="configured-check" />
-                            ) : isCurrentConfigured ? (
-                              <ChevronRight size={16} />
-                            ) : (
-                              <CheckCircle2 size={14} className="configured-check" />
-                            )}
-                          </div>
-                        );
-                      })}
-                    </>
-                  )}
-                </div>
-              </>
-            )}
+            {/* Scanned-directory agent lists */}
+            {SCANNED_AGENTS.map((agent) => {
+              if (activeTab !== agent.type) return null;
+              const state = scannedState(agent.type);
+              return (
+                <ScannedDirectoryTab
+                  key={agent.type}
+                  agent={agent}
+                  projects={state.projects}
+                  loading={state.loading}
+                  search={state.search}
+                  selected={state.selected}
+                  existingWatchDirs={existingWatchDirs}
+                  currentWatchDir={existingProject?.sources?.find(s => s.type === agent.type)?.watchDir}
+                  onSearch={(value) => updateScanned(agent.type, { search: value })}
+                  onSelect={(project) => selectScannedProject(agent, project)}
+                />
+              );
+            })}
 
             {/* Prompt to select a source if none active */}
             {activeTab === null && (
@@ -952,30 +680,16 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
 
             {/* Source summary */}
             <div className="source-summary">
-              {selectedVSCode && (
-                <div className="source-summary-item">
-                  <img src={copilotLogo} alt="GitHub Copilot" title="GitHub Copilot" className="icon-invert" style={{ height: '30px', width: '30px', objectFit: 'contain' }} />
-                  <span className="mono source-summary-path">{shortenPath(selectedVSCode.chatSessionsDir)}</span>
-                </div>
-              )}
-              {selectedClaude && (
-                <div className="source-summary-item">
-                  <img src={claudeLogo} alt="Claude Code" title="Claude Code" style={{ height: '24px', width: '36px', objectFit: 'contain' }} />
-                  <span className="mono source-summary-path">{shortenPath(selectedClaude.transcriptDirectory)}</span>
-                </div>
-              )}
-              {selectedCursor && (
-                <div className="source-summary-item">
-                  <img src={cursorLogo} alt="Cursor" title="Cursor" style={{ height: '24px', width: '24px', objectFit: 'contain', borderRadius: '4px' }} />
-                  <span className="mono source-summary-path">{shortenPath(selectedCursor.workspacePath)}</span>
-                </div>
-              )}
-              {selectedOpenCode && (
-                <div className="source-summary-item">
-                  <img src={opencodeLogo} alt="OpenCode" title="OpenCode" style={{ height: '24px', width: '24px', objectFit: 'contain', borderRadius: '4px' }} />
-                  <span className="mono source-summary-path">{shortenPath(selectedOpenCode.directory)}</span>
-                </div>
-              )}
+              {AGENTS.map((agent) => {
+                const selection = selectionFor(agent.type);
+                if (!selection) return null;
+                return (
+                  <div key={agent.type} className="source-summary-item">
+                    <img src={agent.logo} alt={agent.label} title={agent.label} className={agent.logoClass ?? undefined} style={agent.summaryLogo} />
+                    <span className="mono source-summary-path">{shortenPath(selection.watchDir)}</span>
+                  </div>
+                );
+              })}
             </div>
 
             <div className="configure-info">
