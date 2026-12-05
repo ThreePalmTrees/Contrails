@@ -24,6 +24,9 @@ func RenderMarkdown(session *ParsedSession) string {
 	if session.Model != "" {
 		markdown.WriteString(fmt.Sprintf("- **Model:** %s\n", session.Model))
 	}
+	if session.ForkedFrom != "" {
+		markdown.WriteString(fmt.Sprintf("- **Forked from:** %s\n", session.ForkedFrom))
+	}
 	markdown.WriteString("\n")
 
 	for _, message := range session.Messages {

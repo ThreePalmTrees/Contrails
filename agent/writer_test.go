@@ -143,6 +143,59 @@ func TestRenderMarkdown_Compaction(t *testing.T) {
 	}
 }
 
+func TestRenderMarkdown_ForkedFromLine(t *testing.T) {
+	session := &ParsedSession{
+		SessionID:     "child",
+		CreatedAt:     "created",
+		LastMessageAt: "last",
+		User:          "User",
+		Agent:         "Codex",
+		Model:         "gpt-5",
+		ForkedFrom:    "Parent title",
+	}
+
+	markdown := RenderMarkdown(session)
+
+	want := "- **Forked from:** Parent title\n"
+	if !strings.Contains(markdown, want) {
+		t.Fatalf("missing fork line %q in:\n%s", want, markdown)
+	}
+	agentIndex := strings.Index(markdown, "- **Agent:** Codex\n")
+	modelIndex := strings.Index(markdown, "- **Model:** gpt-5\n")
+	forkIndex := strings.Index(markdown, want)
+	if !(agentIndex < modelIndex && modelIndex < forkIndex) {
+		t.Errorf("fork line is not after Agent and Model lines:\n%s", markdown)
+	}
+}
+
+func TestRenderMarkdown_NoForkedFromUnchanged(t *testing.T) {
+	session := &ParsedSession{
+		SessionID:     "child",
+		CreatedAt:     "created",
+		LastMessageAt: "last",
+		User:          "User",
+		Agent:         "Codex",
+		Model:         "gpt-5",
+		Messages: []ParsedMessage{{
+			Timestamp: "time",
+			Role:      "assistant",
+			Parts:     []MessagePart{{Type: PartText, Content: "hello"}},
+		}},
+	}
+
+	want := "- **Session ID:** `child`\n" +
+		"- **Created:** created\n" +
+		"- **Last Message:** last\n" +
+		"- **User:** User\n" +
+		"- **Agent:** Codex\n" +
+		"- **Model:** gpt-5\n" +
+		"\n" +
+		"## 🤖 Assistant - time\n\nhello\n\n"
+	if got := RenderMarkdown(session); got != want {
+		t.Errorf("RenderMarkdown changed without ForkedFrom:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // outsideCodeFences drops every fenced code block from markdown so that tags
 // quoted inside a tool result are not mistaken for markup of the document.
 // A fence closes only on a run of backticks at least as long as the one that

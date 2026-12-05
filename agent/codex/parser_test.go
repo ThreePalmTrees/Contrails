@@ -387,3 +387,298 @@ func TestParser_ParseFileUnknownID(t *testing.T) {
 		t.Fatalf("ParseFile error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestParser_FollowsRevertHistory(t *testing.T) {
+	root := t.TempDir()
+	cwd := t.TempDir()
+
+	writeParserRollout(t, root, "2026-12-05T14-33-56", threadA,
+		parserMetaLine(threadA, parserStamp(33, 56), cwd, "paginated", ""),
+		parserTaskStarted(0, parserStamp(33, 56), "turn-1"),
+		parserItem(1, parserStamp(33, 57), "turn-1", parserUserItem("kept user")),
+		parserItem(2, parserStamp(33, 58), "turn-1", parserAgentItem("kept answer")),
+		parserComplete(3, parserStamp(33, 58), "turn-1"),
+		parserTaskStarted(4, parserStamp(33, 59), "turn-2"),
+		parserItem(5, parserStamp(34, 0), "turn-2", parserUserItem("dropped user")),
+		parserItem(6, parserStamp(34, 1), "turn-2", parserAgentItem("dropped answer")),
+		parserComplete(7, parserStamp(34, 1), "turn-2"),
+	)
+
+	extra := fmt.Sprintf(
+		`,"history_base":{"thread_id":%q,"end_ordinal_exclusive":4,"end_byte_offset":1}`,
+		threadA)
+	path := writeParserRollout(t, root, "2026-12-05T14-40-00", threadA+"_"+rolloutA,
+		parserMetaLine(threadA, parserStamp(40, 0), cwd, "paginated", extra),
+		parserTaskStarted(0, parserStamp(40, 0), "turn-3"),
+		parserItem(1, parserStamp(40, 1), "turn-3", parserUserItem("revert user")),
+		parserItem(2, parserStamp(40, 2), "turn-3", parserAgentItem("revert answer")),
+		parserComplete(3, parserStamp(40, 2), "turn-3"),
+	)
+
+	session, err := NewParser(NewStore(root)).parsePath(path)
+	if err != nil {
+		t.Fatalf("parsePath: %v", err)
+	}
+	if len(session.Messages) != 4 {
+		t.Fatalf("got %d messages, want 4: %#v", len(session.Messages), session.Messages)
+	}
+	want := []string{"kept user", "revert user"}
+	for i, text := range want {
+		if session.Messages[i*2].Content != text {
+			t.Errorf("user %d = %q, want %q", i, session.Messages[i*2].Content, text)
+		}
+	}
+	if got := session.Messages[1].Parts[0].Content; got != "kept answer" {
+		t.Errorf("first answer = %q, want kept answer", got)
+	}
+	if got := session.Messages[3].Parts[0].Content; got != "revert answer" {
+		t.Errorf("second answer = %q, want revert answer", got)
+	}
+	for _, message := range session.Messages {
+		if message.Content == "dropped user" {
+			t.Error("messages contain the turn at the history_base cut")
+		}
+	}
+}
+
+func TestParser_FollowsRevertOfRevert(t *testing.T) {
+	root := t.TempDir()
+	cwd := t.TempDir()
+
+	writeParserRollout(t, root, "2026-12-05T14-33-56", threadA,
+		parserMetaLine(threadA, parserStamp(33, 56), cwd, "paginated", ""),
+		parserTaskStarted(0, parserStamp(33, 56), "turn-1"),
+		parserItem(1, parserStamp(33, 57), "turn-1", parserUserItem("first user")),
+		parserItem(2, parserStamp(33, 58), "turn-1", parserAgentItem("first answer")),
+		parserComplete(3, parserStamp(33, 58), "turn-1"),
+		parserTaskStarted(4, parserStamp(33, 59), "turn-2"),
+		parserItem(5, parserStamp(34, 0), "turn-2", parserUserItem("first dropped")),
+	)
+
+	extra1 := fmt.Sprintf(
+		`,"history_base":{"thread_id":%q,"end_ordinal_exclusive":4,"end_byte_offset":1}`,
+		threadA)
+	writeParserRollout(t, root, "2026-12-05T14-40-00", threadA+"_"+rolloutA,
+		parserMetaLine(threadA, parserStamp(40, 0), cwd, "paginated", extra1),
+		parserTaskStarted(0, parserStamp(40, 0), "turn-3"),
+		parserItem(1, parserStamp(40, 1), "turn-3", parserUserItem("middle user")),
+		parserItem(2, parserStamp(40, 2), "turn-3", parserAgentItem("middle answer")),
+		parserComplete(3, parserStamp(40, 2), "turn-3"),
+	)
+
+	extra2 := fmt.Sprintf(
+		`,"history_base":{"thread_id":%q,"end_ordinal_exclusive":4,"end_byte_offset":1}`,
+		rolloutA)
+	path := writeParserRollout(t, root, "2026-12-05T14-50-00", threadA+"_"+rolloutB,
+		parserMetaLine(threadA, parserStamp(50, 0), cwd, "paginated", extra2),
+		parserTaskStarted(0, parserStamp(50, 0), "turn-4"),
+		parserItem(1, parserStamp(50, 1), "turn-4", parserUserItem("top user")),
+		parserItem(2, parserStamp(50, 2), "turn-4", parserAgentItem("top answer")),
+		parserComplete(3, parserStamp(50, 2), "turn-4"),
+	)
+
+	session, err := NewParser(NewStore(root)).parsePath(path)
+	if err != nil {
+		t.Fatalf("parsePath: %v", err)
+	}
+	if len(session.Messages) != 6 {
+		t.Fatalf("got %d messages, want 6: %#v", len(session.Messages), session.Messages)
+	}
+	wantUsers := []string{"first user", "middle user", "top user"}
+	for i, text := range wantUsers {
+		if session.Messages[i*2].Content != text {
+			t.Errorf("user %d = %q, want %q", i, session.Messages[i*2].Content, text)
+		}
+	}
+	for _, message := range session.Messages {
+		if message.Content == "first dropped" {
+			t.Error("messages contain a line at the revert cut")
+		}
+	}
+}
+
+func TestParser_StopsHistoryCycle(t *testing.T) {
+	root := t.TempDir()
+	cwd := t.TempDir()
+
+	extraA := fmt.Sprintf(
+		`,"history_base":{"thread_id":%q,"end_ordinal_exclusive":0,"end_byte_offset":1}`,
+		rolloutB)
+	pathA := writeParserRollout(t, root, "2026-12-05T14-40-00", threadA+"_"+rolloutA,
+		parserMetaLine(threadA, parserStamp(40, 0), cwd, "paginated", extraA),
+		parserTaskStarted(0, parserStamp(40, 0), "turn-a"),
+		parserItem(1, parserStamp(40, 1), "turn-a", parserUserItem("cycle A")),
+		parserComplete(2, parserStamp(40, 1), "turn-a"),
+	)
+
+	extraB := fmt.Sprintf(
+		`,"history_base":{"thread_id":%q,"end_ordinal_exclusive":0,"end_byte_offset":1}`,
+		rolloutA)
+	writeParserRollout(t, root, "2026-12-05T14-41-00", threadA+"_"+rolloutB,
+		parserMetaLine(threadA, parserStamp(41, 0), cwd, "paginated", extraB),
+		parserTaskStarted(0, parserStamp(41, 0), "turn-b"),
+		parserItem(1, parserStamp(41, 1), "turn-b", parserUserItem("cycle B")),
+		parserComplete(2, parserStamp(41, 1), "turn-b"),
+	)
+
+	session, err := NewParser(NewStore(root)).parsePath(pathA)
+	if err != nil {
+		t.Fatalf("parsePath: %v", err)
+	}
+	if len(session.Messages) != 2 {
+		t.Fatalf("got %d messages, want 2: %#v", len(session.Messages), session.Messages)
+	}
+	if session.Messages[0].Content != "cycle B" || session.Messages[1].Content != "cycle A" {
+		t.Errorf("cycle messages = %#v, want cycle B then cycle A", session.Messages)
+	}
+}
+
+func TestParser_SkipsMissingHistoryBase(t *testing.T) {
+	root := t.TempDir()
+	extra := fmt.Sprintf(
+		`,"history_base":{"thread_id":%q,"end_ordinal_exclusive":3,"end_byte_offset":1}`,
+		rolloutB)
+	path := writeParserRollout(t, root, "2026-12-05T14-40-00", threadA+"_"+rolloutA,
+		parserMetaLine(threadA, parserStamp(40, 0), t.TempDir(), "paginated", extra),
+		parserTaskStarted(0, parserStamp(40, 0), "turn-1"),
+		parserItem(1, parserStamp(40, 1), "turn-1", parserUserItem("own user")),
+		parserItem(2, parserStamp(40, 2), "turn-1", parserAgentItem("own answer")),
+		parserComplete(3, parserStamp(40, 2), "turn-1"),
+	)
+
+	session, err := NewParser(NewStore(root)).parsePath(path)
+	if err != nil {
+		t.Fatalf("parsePath: %v", err)
+	}
+	if len(session.Messages) != 2 {
+		t.Fatalf("got %d messages, want 2", len(session.Messages))
+	}
+	if session.Messages[0].Content != "own user" {
+		t.Errorf("first user = %q, want own user", session.Messages[0].Content)
+	}
+}
+
+func TestParser_ForkTitle(t *testing.T) {
+	tests := []struct {
+		name  string
+		index []string
+		want  string
+	}{
+		{
+			name:  "index title",
+			index: []string{`{"id":"` + threadB + `","thread_name":"Indexed parent"}`},
+			want:  "Indexed parent",
+		},
+		{
+			name: "derived title",
+			want: "parent question",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			cwd := t.TempDir()
+			if len(tt.index) > 0 {
+				writeParserIndex(t, root, tt.index...)
+			}
+			writeParserRollout(t, root, "2026-12-05T14-33-56", threadB,
+				parserMetaLine(threadB, parserStamp(33, 56), cwd, "paginated", ""),
+				parserTaskStarted(0, parserStamp(33, 56), "parent-turn"),
+				parserItem(1, parserStamp(33, 57), "parent-turn", parserUserItem("parent question")),
+				parserItem(2, parserStamp(33, 58), "parent-turn", parserAgentItem("parent answer")),
+				parserComplete(3, parserStamp(33, 58), "parent-turn"),
+			)
+
+			extra := fmt.Sprintf(
+				`,"forked_from_id":%q,"history_base":{"thread_id":%q,"end_ordinal_exclusive":2,"end_byte_offset":1}`,
+				threadB, threadB)
+			path := writeParserRollout(t, root, "2026-12-05T14-40-00", threadA,
+				parserMetaLine(threadA, parserStamp(40, 0), cwd, "paginated", extra),
+				parserTaskStarted(0, parserStamp(40, 0), "fork-turn"),
+				parserItem(1, parserStamp(40, 1), "fork-turn", parserUserItem("fork own")),
+				parserItem(2, parserStamp(40, 2), "fork-turn", parserAgentItem("fork answer")),
+				parserComplete(3, parserStamp(40, 2), "fork-turn"),
+			)
+
+			session, err := NewParser(NewStore(root)).parsePath(path)
+			if err != nil {
+				t.Fatalf("parsePath: %v", err)
+			}
+			if session.ForkedFrom != tt.want {
+				t.Errorf("ForkedFrom = %q, want %q", session.ForkedFrom, tt.want)
+			}
+			if len(session.Messages) != 2 {
+				t.Fatalf("got %d messages, want only the fork's own 2", len(session.Messages))
+			}
+			for _, message := range session.Messages {
+				if message.Content == "parent question" {
+					t.Error("fork joined the parent's lines")
+				}
+			}
+
+			markdown := agent.RenderMarkdown(session)
+			head := markdown[:min(len(markdown), 512)]
+			if strings.Contains(head, threadB) {
+				t.Errorf("parent thread id appears in the first 512 bytes:\n%s", head)
+			}
+		})
+	}
+}
+
+func TestParser_RevertedFork(t *testing.T) {
+	root := t.TempDir()
+	cwd := t.TempDir()
+
+	writeParserRollout(t, root, "2026-12-05T14-33-56", threadB,
+		parserMetaLine(threadB, parserStamp(33, 56), cwd, "paginated", ""),
+		parserTaskStarted(0, parserStamp(33, 56), "parent-turn"),
+		parserItem(1, parserStamp(33, 57), "parent-turn", parserUserItem("parent question")),
+		parserItem(2, parserStamp(33, 58), "parent-turn", parserAgentItem("parent answer")),
+		parserComplete(3, parserStamp(33, 58), "parent-turn"),
+	)
+
+	forkExtra := fmt.Sprintf(
+		`,"forked_from_id":%q,"history_base":{"thread_id":%q,"end_ordinal_exclusive":2,"end_byte_offset":1}`,
+		threadB, threadB)
+	writeParserRollout(t, root, "2026-12-05T14-40-00", threadA,
+		parserMetaLine(threadA, parserStamp(40, 0), cwd, "paginated", forkExtra),
+		parserTaskStarted(0, parserStamp(40, 0), "fork-turn"),
+		parserItem(1, parserStamp(40, 1), "fork-turn", parserUserItem("fork first")),
+		parserItem(2, parserStamp(40, 2), "fork-turn", parserAgentItem("fork first answer")),
+		parserComplete(3, parserStamp(40, 2), "fork-turn"),
+	)
+
+	revertExtra := fmt.Sprintf(
+		`,"forked_from_id":%q,"history_base":{"thread_id":%q,"end_ordinal_exclusive":4,"end_byte_offset":1}`,
+		threadB, threadA)
+	path := writeParserRollout(t, root, "2026-12-05T14-50-00", threadA+"_"+rolloutA,
+		parserMetaLine(threadA, parserStamp(50, 0), cwd, "paginated", revertExtra),
+		parserTaskStarted(0, parserStamp(50, 0), "revert-turn"),
+		parserItem(1, parserStamp(50, 1), "revert-turn", parserUserItem("fork revert")),
+		parserItem(2, parserStamp(50, 2), "revert-turn", parserAgentItem("fork revert answer")),
+		parserComplete(3, parserStamp(50, 2), "revert-turn"),
+	)
+
+	session, err := NewParser(NewStore(root)).parsePath(path)
+	if err != nil {
+		t.Fatalf("parsePath: %v", err)
+	}
+	if session.ForkedFrom != "parent question" {
+		t.Errorf("ForkedFrom = %q, want parent question", session.ForkedFrom)
+	}
+	if len(session.Messages) != 4 {
+		t.Fatalf("got %d messages, want 4: %#v", len(session.Messages), session.Messages)
+	}
+	for _, message := range session.Messages {
+		if message.Content == "parent question" {
+			t.Error("reverted fork joined the parent's lines")
+		}
+	}
+
+	markdown := agent.RenderMarkdown(session)
+	head := markdown[:min(len(markdown), 512)]
+	if strings.Contains(head, threadB) {
+		t.Errorf("parent thread id appears in the first 512 bytes:\n%s", head)
+	}
+}

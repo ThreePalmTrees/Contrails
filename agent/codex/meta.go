@@ -32,6 +32,7 @@ type rolloutMeta struct {
 	agentPath           string
 	historyStartOrdinal int
 	fork                bool
+	forkedFromID        string
 	historyBase         *historyBase
 	historyMode         historyMode
 }
@@ -90,6 +91,7 @@ func readMeta(path string) (rolloutMeta, error) {
 		agentPath:           payload.AgentPath,
 		historyStartOrdinal: payload.SubagentHistoryStartOrdinal,
 		fork:                !subagent && payload.ForkedFromID != "",
+		forkedFromID:        payload.ForkedFromID,
 		historyBase:         payload.HistoryBase,
 		historyMode:         historyModeOf(payload.HistoryMode),
 	}, nil

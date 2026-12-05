@@ -64,12 +64,129 @@ func (p *Parser) parsePathSession(path, threadID string) (*agent.ParsedSession, 
 			"Older Codex format, not supported yet"), nil
 	}
 
-	messages, calls, err := p.parseMessages(path, meta)
+	segments, parent, forked := p.collectHistory(path, meta, 0, make(map[string]bool), 0)
+	messages, calls, err := p.assembleSegments(segments)
 	if err != nil {
 		return nil, err
 	}
 	attachSubagents(messages, calls, meta.threadID, p.childParts)
-	return p.buildSession(path, meta, messages)
+
+	titles, err := readIndex(p.store.indexFile())
+	if err != nil {
+		return nil, err
+	}
+	forkedFrom := ""
+	if forked {
+		forkedFrom = p.forkedFromTitle(meta.forkedFromID, parent, titles)
+	}
+	return p.buildSession(path, meta, messages, titles, forkedFrom)
+}
+
+// maxHistoryDepth caps a history_base chain against bad data.
+const maxHistoryDepth = 32
+
+// historySegment is one file's slice of the history, oldest first.
+type historySegment struct {
+	path       string
+	meta       rolloutMeta
+	endOrdinal int
+	required   bool
+}
+
+// forkParent is the other-thread file a fork points at.
+type forkParent struct {
+	path string
+	meta rolloutMeta
+}
+
+// collectHistory walks history_base back to the oldest same-thread file.
+// Revert segments are returned oldest first; another thread's file is not
+// added and is returned as the fork parent. A missing, unreadable, legacy or
+// visited base stops the walk without failing the caller.
+func (p *Parser) collectHistory(path string, meta rolloutMeta, endOrdinal int, visited map[string]bool, depth int) ([]historySegment, *forkParent, bool) {
+	visited[meta.rolloutID] = true
+
+	var segments []historySegment
+	var parent *forkParent
+	forked := meta.fork
+
+	if meta.historyBase != nil && depth < maxHistoryDepth {
+		if basePath, err := p.store.ResolveRollout(meta.historyBase.ThreadID); err == nil {
+			if baseMeta, err := readMeta(basePath); err == nil && baseMeta.historyMode == historyModePaginated {
+				if baseMeta.threadID == meta.threadID {
+					if !visited[baseMeta.rolloutID] {
+						baseSegments, baseParent, baseForked := p.collectHistory(
+							basePath, baseMeta, meta.historyBase.EndOrdinalExclusive, visited, depth+1)
+						segments = append(segments, baseSegments...)
+						if baseParent != nil {
+							parent = baseParent
+						}
+						forked = forked || baseForked
+					}
+				} else {
+					parent = &forkParent{path: basePath, meta: baseMeta}
+				}
+			}
+		}
+	}
+
+	segments = append(segments, historySegment{
+		path:       path,
+		meta:       meta,
+		endOrdinal: endOrdinal,
+		required:   depth == 0,
+	})
+	return segments, parent, forked
+}
+
+// assembleSegments feeds all segments through one assembler, oldest first. A
+// base that cannot be read is skipped; the file's own lines still parse.
+func (p *Parser) assembleSegments(segments []historySegment) ([]agent.ParsedMessage, []subagentCall, error) {
+	assembler := newTurnAssembler()
+	for _, segment := range segments {
+		if _, err := readHistory(segment.path, segment.meta.historyStartOrdinal, segment.endOrdinal, assembler.add); err != nil {
+			if segment.required {
+				return nil, nil, err
+			}
+			continue
+		}
+	}
+	messages, calls := assembler.finish()
+	return messages, calls, nil
+}
+
+// forkedFromTitle finds the parent's title for a fork. It prefers the index,
+// then the parent's first user message, then a generic label.
+func (p *Parser) forkedFromTitle(parentID string, parent *forkParent, titles map[string]string) string {
+	if parent != nil {
+		parentID = parent.meta.threadID
+	}
+	if title := titles[parentID]; title != "" {
+		return title
+	}
+
+	path := ""
+	meta := rolloutMeta{}
+	if parent != nil {
+		path = parent.path
+		meta = parent.meta
+	} else if parentID != "" {
+		if resolved, err := p.store.Resolve(parentID); err == nil {
+			if parentMeta, err := readMeta(resolved); err == nil {
+				path = resolved
+				meta = parentMeta
+			}
+		}
+	}
+	if path != "" && meta.historyMode == historyModePaginated {
+		segments, _, _ := p.collectHistory(path, meta, 0, make(map[string]bool), 0)
+		if messages, _, err := p.assembleSegments(segments); err == nil {
+			if title := agent.DeriveTitle(firstUserContent(messages)); title != "" {
+				return title
+			}
+		}
+	}
+	return "another Codex session"
 }
 
 // parseMessages reads one file's history and assembles its messages without
@@ -105,7 +222,7 @@ func (p *Parser) childParts(threadID string) ([]agent.MessagePart, error) {
 
 // buildSession fills the session header from the meta, the index and the
 // messages.
-func (p *Parser) buildSession(path string, meta rolloutMeta, messages []agent.ParsedMessage) (*agent.ParsedSession, error) {
+func (p *Parser) buildSession(path string, meta rolloutMeta, messages []agent.ParsedMessage, titles map[string]string, forkedFrom string) (*agent.ParsedSession, error) {
 	session := &agent.ParsedSession{
 		SessionID:   meta.threadID,
 		CreatedAt:   agent.FormatTimestamp(meta.createdAt),
@@ -113,6 +230,7 @@ func (p *Parser) buildSession(path string, meta rolloutMeta, messages []agent.Pa
 		Agent:       "Codex",
 		User:        "User",
 		Model:       firstModel(messages),
+		ForkedFrom:  forkedFrom,
 		Messages:    messages,
 	}
 
@@ -122,10 +240,6 @@ func (p *Parser) buildSession(path string, meta rolloutMeta, messages []agent.Pa
 	}
 	session.LastMessageAt = messageTimestamp(lastLine)
 
-	titles, err := readIndex(p.store.indexFile())
-	if err != nil {
-		return nil, err
-	}
 	session.Title = titles[meta.threadID]
 	if session.Title == "" {
 		session.Title = agent.DeriveTitle(firstUserContent(messages))

@@ -17,14 +17,14 @@ type SessionParser interface {
 type MessagePartType string
 
 const (
-	PartText       MessagePartType = "text"         // Narrative text
-	PartToolCall   MessagePartType = "tool_call"    // Agent invoked a tool
-	PartThinking   MessagePartType = "thinking"     // Internal reasoning trace (CoT / extended thinking)
-	PartToolResult MessagePartType = "tool_result"  // Output returned from a tool invocation
-	PartFileEdit   MessagePartType = "file_edit"    // A file was created or modified
-	PartCodeBlock  MessagePartType = "code_block"   // Inline code block
-	PartReference  MessagePartType = "reference"    // Reference to a file or symbol
-	PartCompaction MessagePartType = "compaction"   // The agent compacted its context here; Content holds its summary
+	PartText       MessagePartType = "text"        // Narrative text
+	PartToolCall   MessagePartType = "tool_call"   // Agent invoked a tool
+	PartThinking   MessagePartType = "thinking"    // Internal reasoning trace (CoT / extended thinking)
+	PartToolResult MessagePartType = "tool_result" // Output returned from a tool invocation
+	PartFileEdit   MessagePartType = "file_edit"   // A file was created or modified
+	PartCodeBlock  MessagePartType = "code_block"  // Inline code block
+	PartReference  MessagePartType = "reference"   // Reference to a file or symbol
+	PartCompaction MessagePartType = "compaction"  // The agent compacted its context here; Content holds its summary
 )
 
 // ParsedSession is the agent-agnostic representation of a chat session.
@@ -36,6 +36,7 @@ type ParsedSession struct {
 	CreatedAtMs   int64           `json:"createdAtMs"`
 	LastMessageAt string          `json:"lastMessageAt"`
 	Model         string          `json:"model,omitempty"`
+	ForkedFrom    string          `json:"forkedFrom,omitempty"`
 	User          string          `json:"user"`
 	Agent         string          `json:"agent"`
 	Messages      []ParsedMessage `json:"messages"`
