@@ -70,10 +70,6 @@ export function PreviewChatFile(arg1:string,arg2:string):Promise<string>;
 
 export function ProcessAllSessions(arg1:string):Promise<number>;
 
-export function ProcessChatSessions(arg1:string,arg2:string,arg3:string):Promise<number>;
-
-export function ProcessClaudeCodeSessions(arg1:string,arg2:string,arg3:string):Promise<number>;
-
 export function ProcessFileIfNeeded(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function ProcessModifiedSince(arg1:string,arg2:string,arg3:string):Promise<number>;

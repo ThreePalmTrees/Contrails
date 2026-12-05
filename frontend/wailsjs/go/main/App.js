@@ -130,14 +130,6 @@ export function ProcessAllSessions(arg1) {
   return window['go']['main']['App']['ProcessAllSessions'](arg1);
 }
 
-export function ProcessChatSessions(arg1, arg2, arg3) {
-  return window['go']['main']['App']['ProcessChatSessions'](arg1, arg2, arg3);
-}
-
-export function ProcessClaudeCodeSessions(arg1, arg2, arg3) {
-  return window['go']['main']['App']['ProcessClaudeCodeSessions'](arg1, arg2, arg3);
-}
-
 export function ProcessFileIfNeeded(arg1, arg2, arg3) {
   return window['go']['main']['App']['ProcessFileIfNeeded'](arg1, arg2, arg3);
 }

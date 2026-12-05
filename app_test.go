@@ -30,7 +30,7 @@ func newTestApp(t *testing.T) *App {
 	t.Helper()
 	app := NewApp()
 	app.configDir = t.TempDir()
-	// Register a VS Code driver so ProcessChatSessions works in tests.
+	// Register a VS Code driver so ProcessAllSessions works in tests.
 	app.drivers[AgentSourceVSCode] = vscode.NewDriver(nil, app.logger)
 	return app
 }
@@ -685,9 +685,9 @@ func copyFixtureInto(t *testing.T, fixturePath, destDir, destName string) {
 	}
 }
 
-// --- ProcessChatSessions ---
+// --- ProcessAllSessions ---
 
-func TestProcessChatSessions_ProcessesAllFiles(t *testing.T) {
+func TestProcessAllSessions_ProcessesAllFiles(t *testing.T) {
 	app, _, emitter := newTestAppWithRecorders(t)
 	watchDir := t.TempDir()
 	outputDir := t.TempDir()
@@ -695,9 +695,14 @@ func TestProcessChatSessions_ProcessesAllFiles(t *testing.T) {
 	copyFixtureInto(t, "testdata/fixtures/vscode/minimal.jsonl", watchDir, "session1.jsonl")
 	copyFixtureInto(t, "testdata/fixtures/vscode/with_title.jsonl", watchDir, "session2.jsonl")
 
-	app.AddProject(Project{ID: "proj-1", Name: "Test", WatchDir: watchDir, OutputDir: outputDir})
+	app.AddProject(Project{
+		ID:        "proj-1",
+		Name:      "Test",
+		OutputDir: outputDir,
+		Sources:   []AgentSource{{Type: AgentSourceVSCode, WatchDir: watchDir}},
+	})
 
-	count, err := app.ProcessChatSessions("proj-1", watchDir, outputDir)
+	count, err := app.ProcessAllSessions("proj-1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -717,7 +722,7 @@ func TestProcessChatSessions_ProcessesAllFiles(t *testing.T) {
 	}
 }
 
-func TestProcessChatSessions_SkipsMalformedFiles(t *testing.T) {
+func TestProcessAllSessions_SkipsMalformedFiles(t *testing.T) {
 	app, logger, _ := newTestAppWithRecorders(t)
 	watchDir := t.TempDir()
 	outputDir := t.TempDir()
@@ -725,9 +730,14 @@ func TestProcessChatSessions_SkipsMalformedFiles(t *testing.T) {
 	copyFixtureInto(t, "testdata/fixtures/vscode/minimal.jsonl", watchDir, "good.jsonl")
 	copyFixtureInto(t, "testdata/fixtures/vscode/malformed.jsonl", watchDir, "bad.jsonl")
 
-	app.AddProject(Project{ID: "proj-1", Name: "Test", WatchDir: watchDir, OutputDir: outputDir})
+	app.AddProject(Project{
+		ID:        "proj-1",
+		Name:      "Test",
+		OutputDir: outputDir,
+		Sources:   []AgentSource{{Type: AgentSourceVSCode, WatchDir: watchDir}},
+	})
 
-	count, err := app.ProcessChatSessions("proj-1", watchDir, outputDir)
+	count, err := app.ProcessAllSessions("proj-1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -740,14 +750,19 @@ func TestProcessChatSessions_SkipsMalformedFiles(t *testing.T) {
 	}
 }
 
-func TestProcessChatSessions_EmptyDir(t *testing.T) {
+func TestProcessAllSessions_EmptyDir(t *testing.T) {
 	app := newTestApp(t)
 	watchDir := t.TempDir()
 	outputDir := t.TempDir()
 
-	app.AddProject(Project{ID: "proj-1", Name: "Test", WatchDir: watchDir, OutputDir: outputDir})
+	app.AddProject(Project{
+		ID:        "proj-1",
+		Name:      "Test",
+		OutputDir: outputDir,
+		Sources:   []AgentSource{{Type: AgentSourceVSCode, WatchDir: watchDir}},
+	})
 
-	count, err := app.ProcessChatSessions("proj-1", watchDir, outputDir)
+	count, err := app.ProcessAllSessions("proj-1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -756,11 +771,122 @@ func TestProcessChatSessions_EmptyDir(t *testing.T) {
 	}
 }
 
-func TestProcessChatSessions_NonexistentDir(t *testing.T) {
+func TestProcessAllSessions_NonexistentDir(t *testing.T) {
 	app := newTestApp(t)
-	_, err := app.ProcessChatSessions("proj-1", "/nonexistent/dir", t.TempDir())
+	app.AddProject(Project{
+		ID:        "proj-1",
+		Name:      "Test",
+		OutputDir: t.TempDir(),
+		Sources:   []AgentSource{{Type: AgentSourceVSCode, WatchDir: "/nonexistent/dir"}},
+	})
+
+	_, err := app.ProcessAllSessions("proj-1")
 	if err == nil {
 		t.Error("expected error for nonexistent dir")
+	}
+}
+
+func TestProcessAllSessions_ProcessesEverySource(t *testing.T) {
+	app, _, _ := newTestAppWithRecorders(t)
+	vscodeDriver := &recordingDriver{processAllCount: 3}
+	cursorDriver := &recordingDriver{processAllCount: 2}
+	app.drivers[AgentSourceVSCode] = vscodeDriver
+	app.drivers[AgentSourceCursor] = cursorDriver
+
+	vscodeDir := t.TempDir()
+	cursorDir := t.TempDir()
+	outputDir := t.TempDir()
+
+	app.AddProject(Project{
+		ID:        "proj-1",
+		Name:      "Test",
+		OutputDir: outputDir,
+		Sources: []AgentSource{
+			{Type: AgentSourceVSCode, WatchDir: vscodeDir},
+			{Type: AgentSourceCursor, WatchDir: cursorDir},
+		},
+	})
+
+	count, err := app.ProcessAllSessions("proj-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if count != 5 {
+		t.Errorf("expected 5 sessions processed across sources, got %d", count)
+	}
+
+	if len(vscodeDriver.processAllCalls) != 1 {
+		t.Fatalf("expected 1 VS Code ProcessAll call, got %d", len(vscodeDriver.processAllCalls))
+	}
+	if got := vscodeDriver.processAllCalls[0]; got.sourceDir != vscodeDir || got.outputDir != outputDir {
+		t.Errorf("VS Code ProcessAll called with %+v, want sourceDir %q outputDir %q", got, vscodeDir, outputDir)
+	}
+
+	if len(cursorDriver.processAllCalls) != 1 {
+		t.Fatalf("expected 1 Cursor ProcessAll call, got %d", len(cursorDriver.processAllCalls))
+	}
+	if got := cursorDriver.processAllCalls[0]; got.sourceDir != cursorDir || got.outputDir != outputDir {
+		t.Errorf("Cursor ProcessAll called with %+v, want sourceDir %q outputDir %q", got, cursorDir, outputDir)
+	}
+}
+
+func TestProcessAllSessions_LegacyWatchDirUsesVSCode(t *testing.T) {
+	app, _, _ := newTestAppWithRecorders(t)
+	driver := &recordingDriver{processAllCount: 2}
+	app.drivers[AgentSourceVSCode] = driver
+
+	watchDir := t.TempDir()
+	outputDir := t.TempDir()
+
+	app.AddProject(Project{ID: "proj-1", Name: "Test", WatchDir: watchDir, OutputDir: outputDir})
+
+	count, err := app.ProcessAllSessions("proj-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if count != 2 {
+		t.Errorf("expected 2 sessions processed, got %d", count)
+	}
+
+	if len(driver.processAllCalls) != 1 {
+		t.Fatalf("expected 1 VS Code ProcessAll call, got %d", len(driver.processAllCalls))
+	}
+	if got := driver.processAllCalls[0]; got.sourceDir != watchDir || got.outputDir != outputDir {
+		t.Errorf("VS Code ProcessAll called with %+v, want sourceDir %q outputDir %q", got, watchDir, outputDir)
+	}
+}
+
+func TestProcessAllSessions_FailingSourceDoesNotStopOthers(t *testing.T) {
+	app, _, _ := newTestAppWithRecorders(t)
+	failingDriver := &recordingDriver{processAllErr: errors.New("cursor unavailable")}
+	workingDriver := &recordingDriver{processAllCount: 4}
+	app.drivers[AgentSourceCursor] = failingDriver
+	app.drivers[AgentSourceOpenCode] = workingDriver
+
+	outputDir := t.TempDir()
+
+	app.AddProject(Project{
+		ID:        "proj-1",
+		Name:      "Test",
+		OutputDir: outputDir,
+		Sources: []AgentSource{
+			{Type: AgentSourceCursor, WatchDir: t.TempDir()},
+			{Type: AgentSourceOpenCode, WatchDir: t.TempDir()},
+		},
+	})
+
+	count, err := app.ProcessAllSessions("proj-1")
+	if err == nil {
+		t.Fatal("expected error from failing source")
+	}
+	if !strings.Contains(err.Error(), "cursor") || !strings.Contains(err.Error(), "cursor unavailable") {
+		t.Errorf("expected error naming the failing source, got %q", err)
+	}
+	if count != 4 {
+		t.Errorf("expected 4 sessions from the working source, got %d", count)
+	}
+	if len(workingDriver.processAllCalls) != 1 {
+		t.Errorf("expected the working source to be processed, got %d calls", len(workingDriver.processAllCalls))
 	}
 }
 
@@ -1302,6 +1428,7 @@ func TestContrailFilterSettings_ToolCallsOff_SubagentReportsStoredValue(t *testi
 type recordingDriver struct {
 	processAllCalls []processAllCall
 	processAllCount int
+	processAllErr   error
 }
 
 type processAllCall struct {
@@ -1319,7 +1446,7 @@ func (d *recordingDriver) Parser() agent.SessionParser { return &vscode.Parser{}
 
 func (d *recordingDriver) ProcessAll(sourceDir, outputDir string, _ agent.ProcessCallbacks) (int, error) {
 	d.processAllCalls = append(d.processAllCalls, processAllCall{sourceDir: sourceDir, outputDir: outputDir})
-	return d.processAllCount, nil
+	return d.processAllCount, d.processAllErr
 }
 
 // stubCatalogDriver is a test double that implements agent.AgentDriver and

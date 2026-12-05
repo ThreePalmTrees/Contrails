@@ -881,34 +881,6 @@ func (app *App) GetVersion() string {
 	return Version
 }
 
-
-
-// ProcessChatSessions processes all JSON files in a chat sessions directory.
-// This is the "Process All Now" path - ignores lastProcessedAt.
-// Delegates to the VS Code driver's ProcessAll.
-func (app *App) ProcessChatSessions(projectID, watchDir, outputDir string) (int, error) {
-	driver, ok := app.drivers[AgentSourceVSCode]
-	if !ok {
-		return 0, fmt.Errorf("no VS Code driver registered")
-	}
-
-	count, err := driver.ProcessAll(watchDir, outputDir, app.makeProcessCallbacks(projectID))
-	if err != nil {
-		return 0, err
-	}
-
-	// Update lastProcessedAt
-	if err := app.updateLastProcessed(projectID); err != nil {
-		logWarningf(app.logger, "Failed to update lastProcessed: %v", err)
-	}
-
-	if count > 0 {
-		app.analytics.TrackProcessAll("vscode", count)
-	}
-
-	return count, nil
-}
-
 // ProcessSingleFile processes a single chat session file.
 // sourceType must be "vscode", "claudecode", "cursor", or "opencode".
 func (app *App) ProcessSingleFile(filePath, sourceType, outputDir string) (string, error) {
@@ -1876,36 +1848,11 @@ func (app *App) BrowseOpenCodeProjects() ([]opencode.ScannedProject, error) {
 	return opencode.BrowseProjects()
 }
 
-// ProcessClaudeCodeSessions processes all .jsonl session files for a Claude Code
-// project. This is the "Process All Now" path — it scans the transcript directory,
-// parses each session, and writes contrail markdown files.
-// Delegates to the Claude Code driver's ProcessAll.
-func (app *App) ProcessClaudeCodeSessions(projectID, transcriptDirectory, outputDirectory string) (int, error) {
-	driver, ok := app.drivers[AgentSourceClaudeCode]
-	if !ok {
-		return 0, fmt.Errorf("no Claude Code driver registered")
-	}
-
-	count, err := driver.ProcessAll(transcriptDirectory, outputDirectory, app.makeProcessCallbacks(projectID))
-	if err != nil {
-		return 0, err
-	}
-
-	// Update lastProcessedAt
-	if count > 0 {
-		if err := app.updateLastProcessed(projectID); err != nil {
-			logWarningf(app.logger, "Failed to update lastProcessed: %v", err)
-		}
-		app.analytics.TrackProcessAll("claudecode", count)
-	}
-
-	return count, nil
-}
-
 // ProcessAllSessions iterates every source attached to a project and
 // delegates to the corresponding driver's ProcessAll. This is the
 // generic "Process All Now" entry-point — callers don't need to know
-// which agents are configured.
+// which agents are configured. A legacy project with no sources but a
+// project-level WatchDir is processed with the VS Code driver.
 func (app *App) ProcessAllSessions(projectID string) (int, error) {
 	projects, err := app.GetProjects()
 	if err != nil {
@@ -1923,10 +1870,16 @@ func (app *App) ProcessAllSessions(projectID string) (int, error) {
 		return 0, fmt.Errorf("project %s not found", projectID)
 	}
 
+	sources := project.Sources
+	if len(sources) == 0 && project.WatchDir != "" {
+		sources = []AgentSource{{Type: AgentSourceVSCode, WatchDir: project.WatchDir}}
+	}
+
 	totalCount := 0
+	var processErrs []error
 	callbacks := app.makeProcessCallbacks(projectID)
 
-	for _, source := range project.Sources {
+	for _, source := range sources {
 		driver, ok := app.drivers[source.Type]
 		if !ok {
 			logWarningf(app.logger, "No driver registered for %s, skipping", source.Type)
@@ -1941,9 +1894,13 @@ func (app *App) ProcessAllSessions(projectID string) (int, error) {
 		count, err := driver.ProcessAll(watchDir, project.OutputDir, callbacks)
 		if err != nil {
 			logWarningf(app.logger, "ProcessAll failed for %s source: %v", source.Type, err)
+			processErrs = append(processErrs, fmt.Errorf("%s: %w", source.Type, err))
 			continue
 		}
 		totalCount += count
+		if count > 0 {
+			app.analytics.TrackProcessAll(string(source.Type), count)
+		}
 	}
 
 	if totalCount > 0 {
@@ -1952,7 +1909,7 @@ func (app *App) ProcessAllSessions(projectID string) (int, error) {
 		}
 	}
 
-	return totalCount, nil
+	return totalCount, errors.Join(processErrs...)
 }
 
 // --- Driver Helpers ---

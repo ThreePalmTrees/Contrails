@@ -169,6 +169,7 @@ export namespace agent {
 	    createdAtMs: number;
 	    lastMessageAt: string;
 	    model?: string;
+	    forkedFrom?: string;
 	    user: string;
 	    agent: string;
 	    messages: ParsedMessage[];
@@ -185,6 +186,7 @@ export namespace agent {
 	        this.createdAtMs = source["createdAtMs"];
 	        this.lastMessageAt = source["lastMessageAt"];
 	        this.model = source["model"];
+	        this.forkedFrom = source["forkedFrom"];
 	        this.user = source["user"];
 	        this.agent = source["agent"];
 	        this.messages = this.convertValues(source["messages"], ParsedMessage);
