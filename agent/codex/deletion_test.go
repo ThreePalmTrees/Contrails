@@ -261,3 +261,82 @@ func TestDriver_TwoOutputFoldersKeepSeparateSeenSets(t *testing.T) {
 		t.Errorf("events = %#v, want the second output reported separately", events)
 	}
 }
+
+func TestDriver_CompressedIDKeptWithoutResolve(t *testing.T) {
+	root := t.TempDir()
+	outputDir := t.TempDir()
+	seenFile := filepath.Join(t.TempDir(), "codex-seen.json")
+	data := fmt.Sprintf("{\n  %q: {\n    %q: [%q]\n  }\n}", root, outputDir, threadA)
+	if err := os.WriteFile(seenFile, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	compressed := scannerPath(root, "2026-12-05T14-33-56", threadA) + ".zst"
+	writeTestFile(t, compressed, "not zstd", time.Unix(1000, 0))
+
+	store := NewStore(root)
+	walkHits := 0
+	store.beforeWalkEntry = func(path string) {
+		if path == compressed {
+			walkHits++
+		}
+	}
+	driver := NewDriver(store, seenFile, driverNoopHandler{}, driverTestLogger{})
+	driver.sweepSeen(outputDir, nil)
+
+	if walkHits != 1 {
+		t.Errorf("compressed entry walked %d times, want 1 (scan only, no Resolve)", walkHits)
+	}
+	if !driver.seen[root][outputDir][threadA] {
+		t.Errorf("seen set = %#v, want the compressed id kept", driver.seen)
+	}
+}
+
+func TestDriver_SeenSetKeyedByStoreRoot(t *testing.T) {
+	rootOne := t.TempDir()
+	cwd := t.TempDir()
+	outputDir := t.TempDir()
+	seenFile := filepath.Join(t.TempDir(), "codex-seen.json")
+	writeScannerSession(t, scannerPath(rootOne, "2026-12-05T14-33-56", threadA),
+		threadA, cwd, time.Unix(1000, 0), "first root", "")
+
+	first := newSeenDriver(rootOne, seenFile)
+	if _, err := first.ProcessAll(cwd, outputDir, goneCallbacks(&[]goneEvent{})); err != nil {
+		t.Fatalf("first root ProcessAll: %v", err)
+	}
+
+	rootTwo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(rootTwo, sessionsSubdir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	second := newSeenDriver(rootTwo, seenFile)
+	var events []goneEvent
+	if _, err := second.ProcessAll(cwd, outputDir, goneCallbacks(&events)); err != nil {
+		t.Fatalf("second root ProcessAll: %v", err)
+	}
+	if len(events) != 0 {
+		t.Errorf("events = %#v, want none for another store root", events)
+	}
+}
+
+func TestDriver_LoadsOldSeenShape(t *testing.T) {
+	root := t.TempDir()
+	outputDir := t.TempDir()
+	seenFile := filepath.Join(t.TempDir(), "codex-seen.json")
+	if err := os.MkdirAll(filepath.Join(root, sessionsSubdir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data := fmt.Sprintf("{\n  %q: [%q]\n}", outputDir, threadA)
+	if err := os.WriteFile(seenFile, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	driver := newSeenDriver(root, seenFile)
+	var events []goneEvent
+	if _, err := driver.ProcessAll(t.TempDir(), outputDir, goneCallbacks(&events)); err != nil {
+		t.Fatalf("ProcessAll: %v", err)
+	}
+	if len(events) != 1 || events[0].id != threadA || events[0].outputDir != outputDir {
+		t.Errorf("events = %#v, want the old-shape id under the current root", events)
+	}
+}

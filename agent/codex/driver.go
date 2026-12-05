@@ -59,7 +59,7 @@ type Driver struct {
 	seenFile      string
 
 	mu             sync.Mutex
-	seen           map[string]map[string]bool
+	seen           map[string]map[string]map[string]bool
 	seenDirty      bool
 	watcher        *fswatch.Watcher
 	window         map[string]bool
@@ -89,7 +89,7 @@ func NewDriver(store Store, seenFile string, handler agent.ChangeHandler, logger
 		changeHandler:  handler,
 		logger:         logger,
 		seenFile:       seenFile,
-		seen:           make(map[string]map[string]bool),
+		seen:           make(map[string]map[string]map[string]bool),
 		window:         make(map[string]bool),
 		lastSignatures: make(map[signatureKey]string),
 		runs:           make(map[processKey]*runState),
@@ -125,8 +125,10 @@ func (d *Driver) ListSessions(watchDir string) ([]agent.SessionSummary, error) {
 	return summaries, nil
 }
 
-// loadSeen reads the persisted per-output seen set. A missing or broken file
-// starts empty and logs once.
+// loadSeen reads the persisted seen set. The current shape is store root →
+// output folder → thread ids; a legacy output folder → ids file is loaded
+// under the current store root. A missing or broken file starts empty and
+// logs once.
 func (d *Driver) loadSeen() {
 	if d.seenFile == "" {
 		return
@@ -136,22 +138,48 @@ func (d *Driver) loadSeen() {
 		d.logWarningf("cannot read seen-session file %s: %v (starting empty)", d.seenFile, err)
 		return
 	}
-	var stored map[string][]string
-	if err := json.Unmarshal(data, &stored); err != nil {
+
+	var nested map[string]map[string][]string
+	if err := json.Unmarshal(data, &nested); err == nil {
+		for root, outputs := range nested {
+			rootSet := make(map[string]map[string]bool, len(outputs))
+			for outputDir, ids := range outputs {
+				if set := seenIDSet(ids); len(set) > 0 {
+					rootSet[outputDir] = set
+				}
+			}
+			if len(rootSet) > 0 {
+				d.seen[root] = rootSet
+			}
+		}
+		return
+	}
+
+	var legacy map[string][]string
+	if err := json.Unmarshal(data, &legacy); err != nil {
 		d.logWarningf("cannot parse seen-session file %s: %v (starting empty)", d.seenFile, err)
 		return
 	}
-	for outputDir, ids := range stored {
-		set := make(map[string]bool, len(ids))
-		for _, id := range ids {
-			if id != "" {
-				set[id] = true
-			}
-		}
-		if len(set) > 0 {
-			d.seen[outputDir] = set
+	rootSet := make(map[string]map[string]bool, len(legacy))
+	for outputDir, ids := range legacy {
+		if set := seenIDSet(ids); len(set) > 0 {
+			rootSet[outputDir] = set
 		}
 	}
+	if len(rootSet) > 0 {
+		d.seen[d.store.root] = rootSet
+	}
+}
+
+// seenIDSet turns a persisted id list into a set.
+func seenIDSet(ids []string) map[string]bool {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			set[id] = true
+		}
+	}
+	return set
 }
 
 // saveSeen writes the seen set when it changed.
@@ -163,15 +191,21 @@ func (d *Driver) saveSeen() {
 		return
 	}
 
-	stored := make(map[string][]string, len(d.seen))
-	for outputDir, set := range d.seen {
-		ids := make([]string, 0, len(set))
-		for id := range set {
-			ids = append(ids, id)
+	stored := make(map[string]map[string][]string, len(d.seen))
+	for root, outputs := range d.seen {
+		rootStored := make(map[string][]string, len(outputs))
+		for outputDir, set := range outputs {
+			ids := make([]string, 0, len(set))
+			for id := range set {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			if len(ids) > 0 {
+				rootStored[outputDir] = ids
+			}
 		}
-		sort.Strings(ids)
-		if len(ids) > 0 {
-			stored[outputDir] = ids
+		if len(rootStored) > 0 {
+			stored[root] = rootStored
 		}
 	}
 	data, err := json.MarshalIndent(stored, "", "  ")
@@ -195,15 +229,57 @@ func (d *Driver) recordSeen(outputDir, threadID string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	set := d.seen[outputDir]
+	rootSet := d.seen[d.store.root]
+	if rootSet == nil {
+		rootSet = make(map[string]map[string]bool)
+		d.seen[d.store.root] = rootSet
+	}
+	set := rootSet[outputDir]
 	if set == nil {
 		set = make(map[string]bool)
-		d.seen[outputDir] = set
+		rootSet[outputDir] = set
 	}
 	if !set[threadID] {
 		set[threadID] = true
 		d.seenDirty = true
 	}
+}
+
+// presentThreadIDs returns the ids in the scan plus the ids encoded in
+// compressed rollout names. It does not read compressed content.
+func (d *Driver) presentThreadIDs() (map[string]bool, error) {
+	sessions, err := d.scanner.scan()
+	if err != nil {
+		return nil, err
+	}
+	present := make(map[string]bool, len(sessions))
+	for _, session := range sessions {
+		present[session.id] = true
+	}
+
+	for _, root := range []string{d.store.sessionsDir(), d.store.archivedDir()} {
+		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				if errors.Is(walkErr, fs.ErrNotExist) {
+					return nil
+				}
+				return walkErr
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			name, ok := parseRolloutName(entry.Name())
+			if !ok || !name.compressed {
+				return nil
+			}
+			present[name.threadID] = true
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return present, nil
 }
 
 // sweepSeen reports and drops ids this output folder wrote that the whole
@@ -214,30 +290,21 @@ func (d *Driver) sweepSeen(outputDir string, onGone func(string, string)) {
 	if err != nil || !info.IsDir() {
 		return
 	}
-	sessions, err := d.scanner.scan()
+	present, err := d.presentThreadIDs()
 	if err != nil {
 		return
 	}
 
-	present := make(map[string]bool, len(sessions))
-	for _, session := range sessions {
-		present[session.id] = true
-	}
-
 	d.mu.Lock()
-	set := d.seen[outputDir]
+	rootSet := d.seen[d.store.root]
+	set := rootSet[outputDir]
 	if len(set) == 0 {
 		d.mu.Unlock()
 		return
 	}
 	var gone []string
 	for id := range set {
-		if present[id] {
-			continue
-		}
-		// The scanner skips compressed files, so a missing scan id is only
-		// gone when Store.Resolve cannot find it at all.
-		if _, err := d.store.Resolve(id); errors.Is(err, ErrNotFound) {
+		if !present[id] {
 			gone = append(gone, id)
 		}
 	}
@@ -247,7 +314,10 @@ func (d *Driver) sweepSeen(outputDir string, onGone func(string, string)) {
 		d.seenDirty = true
 	}
 	if len(set) == 0 {
-		delete(d.seen, outputDir)
+		delete(rootSet, outputDir)
+	}
+	if len(rootSet) == 0 {
+		delete(d.seen, d.store.root)
 	}
 	d.mu.Unlock()
 

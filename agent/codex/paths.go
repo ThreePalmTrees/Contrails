@@ -39,6 +39,9 @@ const (
 // Store resolves Codex session files beneath one Codex home folder.
 type Store struct {
 	root string
+	// beforeWalkEntry is a test seam, called before an entry's Info during a
+	// directory walk. Production leaves it nil.
+	beforeWalkEntry func(path string)
 }
 
 // DefaultStore resolves the Codex home folder: $CODEX_HOME when set and
@@ -150,7 +153,7 @@ func (s Store) ResolveRollout(rolloutID string) (string, error) {
 // folder before the archived folder.
 func (s Store) resolve(id string, match func(rolloutName) bool) (string, error) {
 	for _, dir := range []string{s.sessionsDir(), s.archivedDir()} {
-		path, err := newestRollout(dir, match)
+		path, err := s.newestRollout(dir, match)
 		if err != nil {
 			return "", err
 		}
@@ -162,12 +165,16 @@ func (s Store) resolve(id string, match func(rolloutName) bool) (string, error) 
 }
 
 // newestRollout returns the newest matching rollout file under dir. A missing
-// dir returns "" and no error.
-func newestRollout(dir string, match func(rolloutName) bool) (string, error) {
+// dir returns "" and no error, and an entry that vanishes during the walk is
+// skipped.
+func (s Store) newestRollout(dir string, match func(rolloutName) bool) (string, error) {
 	var newest string
 	var newestMod time.Time
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
+			if errors.Is(walkErr, fs.ErrNotExist) {
+				return nil
+			}
 			return walkErr
 		}
 		if entry.IsDir() {
@@ -177,8 +184,14 @@ func newestRollout(dir string, match func(rolloutName) bool) (string, error) {
 		if !ok || !match(name) {
 			return nil
 		}
+		if s.beforeWalkEntry != nil {
+			s.beforeWalkEntry(path)
+		}
 		info, err := entry.Info()
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		mod := info.ModTime()

@@ -287,3 +287,23 @@ func TestResolveRollout_NotFound(t *testing.T) {
 		t.Errorf("ResolveRollout = %q, want empty path", got)
 	}
 }
+
+func TestResolve_SkipsVanishedEntry(t *testing.T) {
+	store := NewStore(t.TempDir())
+	path := filepath.Join(store.sessionsDir(), "2026", "12", "05",
+		"rollout-2026-12-05T14-33-56-"+threadA+".jsonl")
+	writeTestFile(t, path, "{}", time.Time{})
+	store.beforeWalkEntry = func(entryPath string) {
+		if entryPath == path {
+			_ = os.Remove(path)
+		}
+	}
+
+	got, err := store.Resolve(threadA)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Resolve error = %v, want ErrNotFound after the entry vanished", err)
+	}
+	if got != "" {
+		t.Errorf("Resolve = %q, want empty path", got)
+	}
+}

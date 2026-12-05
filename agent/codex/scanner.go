@@ -231,8 +231,14 @@ func (s *scanner) walk(root string, archived bool, groups map[string]*threadFile
 		if _, ok := parseRolloutName(entry.Name()); !ok {
 			return nil
 		}
+		if s.store.beforeWalkEntry != nil {
+			s.store.beforeWalkEntry(path)
+		}
 		info, err := entry.Info()
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		file, ok := s.loadFile(path, info, archived)

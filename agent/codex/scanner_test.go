@@ -357,3 +357,24 @@ func TestScanner_IndexTitleChangesSignature(t *testing.T) {
 		t.Errorf("fileReads = %d after index change, want %d", scanner.fileReads, reads)
 	}
 }
+
+func TestScanner_SkipsVanishedEntry(t *testing.T) {
+	root := t.TempDir()
+	cwd := t.TempDir()
+	path := scannerPath(root, "2026-12-05T14-33-56", threadA)
+	writeScannerSession(t, path, threadA, cwd, time.Unix(1000, 0), "vanishing", "")
+
+	store := NewStore(root)
+	store.beforeWalkEntry = func(entryPath string) {
+		if entryPath == path {
+			_ = os.Remove(path)
+		}
+	}
+	sessions, err := newScanner(store).scan()
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if len(sessions) != 0 {
+		t.Errorf("sessions = %#v, want none after the entry vanished", sessions)
+	}
+}
