@@ -210,13 +210,67 @@ func isLocalCommandContent(content interface{}) bool {
 		strings.HasPrefix(text, "<local-command-caveat>")
 }
 
+// formatSlashCommand turns the tagged form Claude Code records for a slash
+// command or skill the user typed, such as
+//
+//	<command-message>vanilla</command-message>
+//	<command-name>/vanilla</command-name>
+//	<command-args>make it plain</command-args>
+//
+// back into what the user typed: "/vanilla make it plain". Anything after
+// the block is kept on the next line. Text that does not start with this
+// block is returned unchanged. Built-in commands such as /model start with
+// <command-name> instead and are dropped by isLocalCommandContent.
+func formatSlashCommand(text string) string {
+	const (
+		messageOpen = "<command-message>"
+		nameOpen    = "<command-name>"
+		nameClose   = "</command-name>"
+		argsOpen    = "<command-args>"
+		argsClose   = "</command-args>"
+	)
+	if !strings.HasPrefix(text, messageOpen) {
+		return text
+	}
+	name, afterName, ok := between(text, nameOpen, nameClose)
+	if !ok {
+		return text
+	}
+	command := strings.TrimSpace(name)
+	rest := afterName
+	if args, afterArgs, ok := between(afterName, argsOpen, argsClose); ok {
+		if trimmed := strings.TrimSpace(args); trimmed != "" {
+			command += " " + trimmed
+		}
+		rest = afterArgs
+	}
+	if trailing := strings.TrimSpace(rest); trailing != "" {
+		command += "\n" + trailing
+	}
+	return command
+}
+
+// between returns the text between the first open tag and the following
+// close tag, and the text after the close tag.
+func between(text, open, closeTag string) (inner, after string, ok bool) {
+	_, afterOpen, found := strings.Cut(text, open)
+	if !found {
+		return "", "", false
+	}
+	inner, after, found = strings.Cut(afterOpen, closeTag)
+	if !found {
+		return "", "", false
+	}
+	return inner, after, true
+}
+
 // buildUserMessage extracts text content and images from a user-role JSONL line.
 func buildUserMessage(line jsonlLine) *agent.ParsedMessage {
 	if isLocalCommandContent(line.Message.Content) {
 		return nil
 	}
 
-	content := extractTextContent(line.Message.Content)
+	content := formatSlashCommand(extractTextContent(line.Message.Content))
 	images := extractImageBlocks(line.Message.Content)
 
 	if content == "" && len(images) == 0 {
@@ -776,7 +830,7 @@ func ExtractTitle(filePath string) string {
 			}
 		}
 		if text != "" && !isLocalCommandContent(text) {
-			return deriveTitle(text)
+			return deriveTitle(formatSlashCommand(text))
 		}
 	}
 	return ""

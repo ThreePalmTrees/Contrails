@@ -3,6 +3,7 @@ package claudecode
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -173,6 +174,85 @@ func TestParser_ParseFile_CommandMessagesFiltered(t *testing.T) {
 	}
 	if userCount != 1 {
 		t.Errorf("Expected 1 real user message, got %d", userCount)
+	}
+}
+
+func TestParser_ParseFile_SlashCommandShownAsTyped(t *testing.T) {
+	parsed, err := (&Parser{}).ParseFile(filepath.Join("..", "..", "testdata", "fixtures", "claudecode", "slash_command.jsonl"))
+	if err != nil {
+		t.Fatalf("ParseFile failed: %v", err)
+	}
+
+	var userContents []string
+	for _, message := range parsed.Messages {
+		if message.Role == "user" {
+			userContents = append(userContents, message.Content)
+		}
+	}
+	want := []string{"/vanilla this is a test of the plain mode", "/review"}
+	if !reflect.DeepEqual(userContents, want) {
+		t.Errorf("user messages = %q, want %q", userContents, want)
+	}
+	if parsed.Title != want[0] {
+		t.Errorf("Title = %q, want %q", parsed.Title, want[0])
+	}
+}
+
+func TestExtractTitle_SlashCommand(t *testing.T) {
+	title := ExtractTitle(filepath.Join("..", "..", "testdata", "fixtures", "claudecode", "slash_command.jsonl"))
+	if title != "/vanilla this is a test of the plain mode" {
+		t.Errorf("ExtractTitle = %q, want the command as typed", title)
+	}
+}
+
+func TestFormatSlashCommand(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "command with arguments",
+			text: "<command-message>vanilla</command-message>\n<command-name>/vanilla</command-name>\n<command-args>this is a...</command-args>",
+			want: "/vanilla this is a...",
+		},
+		{
+			name: "command without arguments",
+			text: "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args></command-args>",
+			want: "/review",
+		},
+		{
+			name: "multi-line arguments are kept",
+			text: "<command-message>haring</command-message>\n<command-name>/haring</command-name>\n<command-args>first line\nsecond line</command-args>",
+			want: "/haring first line\nsecond line",
+		},
+		{
+			name: "text after the block is kept",
+			text: "<command-message>x</command-message>\n<command-name>/x</command-name>\n<command-args>a</command-args>\nmore",
+			want: "/x a\nmore",
+		},
+		{
+			name: "plain message is unchanged",
+			text: "How do I build this?",
+			want: "How do I build this?",
+		},
+		{
+			name: "message that only mentions the tag is unchanged",
+			text: "Why does <command-message> appear?",
+			want: "Why does <command-message> appear?",
+		},
+		{
+			name: "block without a command name is unchanged",
+			text: "<command-message>x</command-message>",
+			want: "<command-message>x</command-message>",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := formatSlashCommand(tt.text); got != tt.want {
+				t.Errorf("formatSlashCommand() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
