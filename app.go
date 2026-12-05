@@ -197,6 +197,7 @@ func (app *App) shutdown(ctx context.Context) {
 // App implements claudecode.SignalHandler so the signal watcher can call
 // back into the application layer without depending on concrete types.
 var _ claudecode.SignalHandler = (*App)(nil)
+var _ agent.ChangeHandler = (*App)(nil)
 
 // FindProject matches a working directory to a registered project.
 // It checks for exact match on WorkspacePath, then prefix match (the cwd
