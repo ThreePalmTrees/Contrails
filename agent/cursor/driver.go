@@ -36,10 +36,12 @@ var _ agent.AgentDriver = (*Driver)(nil)
 type Driver struct {
 	// mu protects all fields below.
 	mu sync.Mutex
-	// registered maps workspacePath → the directory being watched for that
-	// workspace's per-workspace state.vscdb. Empty string means no watch dir
-	// was resolved (workspace not found in workspaceStorage).
-	registered  map[string]string
+	// registered maps workspacePath → its watch directory and registration
+	// count. A workspace can be registered by more than one project; the
+	// watch is dropped only when the last registration goes. An empty
+	// watchDir means no directory was resolved (workspace not found in
+	// workspaceStorage).
+	registered  map[string]*workspaceRegistration
 	watchedDirs map[string]int // dir path → reference count
 	fsWatcher   *fsnotify.Watcher
 	stopCh      chan struct{}
@@ -53,13 +55,20 @@ type Driver struct {
 	logger        agent.Logger
 }
 
+// workspaceRegistration is one workspace's watch directory and the number of
+// projects currently registered for it.
+type workspaceRegistration struct {
+	watchDir string
+	count    int
+}
+
 // NewDriver creates a Cursor driver. handler receives database-change
 // notifications; logger is used for non-fatal warnings.
 func NewDriver(handler ChangeHandler, logger agent.Logger) *Driver {
 	return &Driver{
 		changeHandler:  handler,
 		logger:         logger,
-		registered:     make(map[string]string),
+		registered:     make(map[string]*workspaceRegistration),
 		watchedDirs:    make(map[string]int),
 		lastTimestamps: make(map[string]int64),
 	}
@@ -72,7 +81,8 @@ func (d *Driver) Setup(_ string) error { return nil }
 func (d *Driver) Teardown(_ string) error { return nil }
 
 // Activate registers a workspace and adds its per-workspace state.vscdb
-// directory to the file watcher.
+// directory to the file watcher. Registering the same workspace again only
+// increments its count.
 func (d *Driver) Activate(_, workspacePath, _ string) error {
 	if workspacePath == "" {
 		return nil
@@ -84,10 +94,11 @@ func (d *Driver) Activate(_, workspacePath, _ string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	if _, already := d.registered[workspacePath]; already {
+	if reg, already := d.registered[workspacePath]; already {
+		reg.count++
 		return nil
 	}
-	d.registered[workspacePath] = watchDir
+	d.registered[workspacePath] = &workspaceRegistration{watchDir: watchDir, count: 1}
 
 	// Start watcher on first registration.
 	if d.fsWatcher == nil {
@@ -105,8 +116,9 @@ func (d *Driver) Activate(_, workspacePath, _ string) error {
 	return nil
 }
 
-// Deactivate unregisters a workspace and removes its watch directory.
-// When no workspaces remain the watcher is stopped entirely.
+// Deactivate drops one registration for a workspace. Its watch directory is
+// removed only when the last registration goes. When no workspaces remain the
+// watcher is stopped entirely.
 func (d *Driver) Deactivate(workspacePath, _ string) {
 	if workspacePath == "" {
 		return
@@ -115,14 +127,18 @@ func (d *Driver) Deactivate(workspacePath, _ string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	watchDir, ok := d.registered[workspacePath]
+	reg, ok := d.registered[workspacePath]
 	if !ok {
+		return
+	}
+	reg.count--
+	if reg.count > 0 {
 		return
 	}
 	delete(d.registered, workspacePath)
 
-	if watchDir != "" && d.fsWatcher != nil {
-		d.removeWatchDirLocked(watchDir)
+	if reg.watchDir != "" && d.fsWatcher != nil {
+		d.removeWatchDirLocked(reg.watchDir)
 	}
 
 	if len(d.registered) == 0 && d.fsWatcher != nil {

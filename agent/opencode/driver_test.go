@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"contrails/agent"
 
@@ -21,6 +22,98 @@ func (testLogger) Error(string)   {}
 type noopChangeHandler struct{}
 
 func (noopChangeHandler) OnOpenCodeDatabaseChanged() {}
+
+// changeRecorder records database-change notifications.
+type changeRecorder struct {
+	changes chan struct{}
+}
+
+func newChangeRecorder() *changeRecorder {
+	return &changeRecorder{changes: make(chan struct{}, 1)}
+}
+
+func (r *changeRecorder) OnOpenCodeDatabaseChanged() {
+	select {
+	case r.changes <- struct{}{}:
+	default:
+	}
+}
+
+// TestWatcherStaysActiveUntilLastDeactivation registers one workspace twice,
+// as two projects sharing a workspace do, and checks the watcher survives the
+// first deactivation and stops on the second.
+func TestWatcherStaysActiveUntilLastDeactivation(t *testing.T) {
+	root := t.TempDir()
+	dataHome := filepath.Join(root, "data")
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("OPENCODE_DB", "opencode.db")
+
+	dataDirPath, err := dataDir()
+	if err != nil {
+		t.Fatalf("dataDir: %v", err)
+	}
+	if err := os.MkdirAll(dataDirPath, 0o755); err != nil {
+		t.Fatalf("creating data directory: %v", err)
+	}
+	dbFile := filepath.Join(dataDirPath, "opencode.db")
+	if err := os.WriteFile(dbFile, nil, 0o644); err != nil {
+		t.Fatalf("creating opencode.db: %v", err)
+	}
+
+	recorder := newChangeRecorder()
+	driver := NewDriver(recorder, testLogger{})
+
+	workspacePath := filepath.Join(root, "workspace")
+	if err := driver.Activate("", workspacePath, ""); err != nil {
+		t.Fatalf("first Activate: %v", err)
+	}
+	defer driver.Deactivate(workspacePath, "")
+	if err := driver.Activate("", workspacePath, ""); err != nil {
+		t.Fatalf("second Activate: %v", err)
+	}
+	// The deferred Deactivate covers the second registration; the explicit
+	// ones below cover the first.
+
+	writeAndExpectChange(t, dbFile, recorder.changes)
+
+	driver.Deactivate(workspacePath, "")
+	writeAndExpectChange(t, dbFile, recorder.changes)
+
+	driver.Deactivate(workspacePath, "")
+	writeAndExpectNoChange(t, dbFile, recorder.changes)
+}
+
+// writeAndExpectChange writes to the watched database and waits for the
+// debounced change notification.
+func writeAndExpectChange(t *testing.T, dbFile string, changes <-chan struct{}) {
+	t.Helper()
+	writeDB(t, dbFile)
+	select {
+	case <-changes:
+	case <-time.After(5 * time.Second):
+		t.Fatal("change handler did not fire after writing to opencode.db")
+	}
+}
+
+// writeAndExpectNoChange writes to the watched database and checks no change
+// notification arrives within the debounce window.
+func writeAndExpectNoChange(t *testing.T, dbFile string, changes <-chan struct{}) {
+	t.Helper()
+	writeDB(t, dbFile)
+	select {
+	case <-changes:
+		t.Fatal("change handler fired after the last deactivation")
+	case <-time.After(3 * time.Second):
+	}
+}
+
+func writeDB(t *testing.T, dbFile string) {
+	t.Helper()
+	if err := os.WriteFile(dbFile, []byte("write"), 0o644); err != nil {
+		t.Fatalf("writing opencode.db: %v", err)
+	}
+}
 
 func TestIsOpenCodeDBEvent(t *testing.T) {
 	cases := []struct {
@@ -166,12 +259,20 @@ func TestDriver_ActivateDeactivateWatcherLifecycle(t *testing.T) {
 		t.Fatal("watcher was not started on first Activate")
 	}
 
-	// Registering the same directory again is idempotent.
+	// Registering the same directory again adds a second registration.
 	if err := driver.Activate("project-1", "/tmp/opencode-project", ""); err != nil {
 		t.Fatalf("Activate (repeat): %v", err)
 	}
-	if len(driver.registered) != 1 {
-		t.Fatalf("registered = %d after repeat, want 1", len(driver.registered))
+	if got := driver.registered["/tmp/opencode-project"]; got != 2 {
+		t.Fatalf("registered count = %d after repeat, want 2", got)
+	}
+
+	driver.Deactivate("/tmp/opencode-project", "")
+	if got := driver.registered["/tmp/opencode-project"]; got != 1 {
+		t.Fatalf("registered count = %d after first Deactivate, want 1", got)
+	}
+	if driver.fsWatcher == nil {
+		t.Fatal("watcher was stopped before the last Deactivate")
 	}
 
 	driver.Deactivate("/tmp/opencode-project", "")

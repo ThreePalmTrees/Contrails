@@ -38,10 +38,11 @@ var _ agent.AgentDriver = (*Driver)(nil)
 type Driver struct {
 	// mu protects all fields below.
 	mu sync.Mutex
-	// registered is the set of project directories with an active source.
-	// The global database is watched once, regardless of how many are
-	// registered.
-	registered map[string]struct{}
+	// registered maps project directory → registration count. A workspace
+	// can be registered by more than one project; the watcher stops only
+	// when the last one goes. The global database is watched once,
+	// regardless of how many are registered.
+	registered map[string]int
 	fsWatcher  *fsnotify.Watcher
 	stopCh     chan struct{}
 	doneCh     chan struct{}
@@ -60,7 +61,7 @@ func NewDriver(handler ChangeHandler, logger agent.Logger) *Driver {
 	return &Driver{
 		changeHandler:  handler,
 		logger:         logger,
-		registered:     make(map[string]struct{}),
+		registered:     make(map[string]int),
 		lastTimestamps: make(map[string]int64),
 	}
 }
@@ -72,8 +73,9 @@ func (d *Driver) Setup(_ string) error { return nil }
 func (d *Driver) Teardown(_ string) error { return nil }
 
 // Activate registers a project directory and starts the database watcher on
-// the first registration. The watcher is global, so workspacePath only
-// selects which directory this project reads; it is never watched itself.
+// the first registration. Registering the same directory again only
+// increments its count. The watcher is global, so workspacePath only selects
+// which directory this project reads; it is never watched itself.
 func (d *Driver) Activate(_, workspacePath, _ string) error {
 	if workspacePath == "" {
 		return nil
@@ -82,10 +84,7 @@ func (d *Driver) Activate(_, workspacePath, _ string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	if _, already := d.registered[workspacePath]; already {
-		return nil
-	}
-	d.registered[workspacePath] = struct{}{}
+	d.registered[workspacePath]++
 
 	if d.fsWatcher == nil {
 		if err := d.startWatcherLocked(); err != nil {
@@ -97,8 +96,8 @@ func (d *Driver) Activate(_, workspacePath, _ string) error {
 	return nil
 }
 
-// Deactivate unregisters a project directory. When no projects remain the
-// watcher is stopped entirely.
+// Deactivate drops one registration for a project directory. When no
+// projects remain the watcher is stopped entirely.
 func (d *Driver) Deactivate(workspacePath, _ string) {
 	if workspacePath == "" {
 		return
@@ -107,7 +106,12 @@ func (d *Driver) Deactivate(workspacePath, _ string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	if _, ok := d.registered[workspacePath]; !ok {
+	count, ok := d.registered[workspacePath]
+	if !ok {
+		return
+	}
+	if count > 1 {
+		d.registered[workspacePath] = count - 1
 		return
 	}
 	delete(d.registered, workspacePath)
