@@ -114,12 +114,8 @@ export function ListChatFiles(arg1) {
   return window['go']['main']['App']['ListChatFiles'](arg1);
 }
 
-export function OnCursorDatabaseChanged() {
-  return window['go']['main']['App']['OnCursorDatabaseChanged']();
-}
-
-export function OnOpenCodeDatabaseChanged() {
-  return window['go']['main']['App']['OnOpenCodeDatabaseChanged']();
+export function OnSourceChanged(arg1) {
+  return window['go']['main']['App']['OnSourceChanged'](arg1);
 }
 
 export function OpenDirectoryWith(arg1, arg2) {

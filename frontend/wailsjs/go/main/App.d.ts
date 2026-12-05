@@ -62,9 +62,7 @@ export function IsChatIgnored(arg1:string,arg2:string):Promise<boolean>;
 
 export function ListChatFiles(arg1:string):Promise<Array<main.ChatFileInfo>>;
 
-export function OnCursorDatabaseChanged():Promise<void>;
-
-export function OnOpenCodeDatabaseChanged():Promise<void>;
+export function OnSourceChanged(arg1:string):Promise<void>;
 
 export function OpenDirectoryWith(arg1:string,arg2:string):Promise<void>;
 
