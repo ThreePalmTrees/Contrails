@@ -1,5 +1,6 @@
 // This file opens rollout files and reads their lines, forwards or backwards.
 // It knows nothing about what the lines mean.
+
 package codex
 
 import (
