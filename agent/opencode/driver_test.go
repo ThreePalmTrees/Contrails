@@ -21,7 +21,7 @@ func (testLogger) Error(string)   {}
 // noopChangeHandler satisfies ChangeHandler without doing anything.
 type noopChangeHandler struct{}
 
-func (noopChangeHandler) OnOpenCodeDatabaseChanged() {}
+func (noopChangeHandler) OnSourceChanged(string) {}
 
 // changeRecorder records database-change notifications.
 type changeRecorder struct {
@@ -32,7 +32,7 @@ func newChangeRecorder() *changeRecorder {
 	return &changeRecorder{changes: make(chan struct{}, 1)}
 }
 
-func (r *changeRecorder) OnOpenCodeDatabaseChanged() {
+func (r *changeRecorder) OnSourceChanged(string) {
 	select {
 	case r.changes <- struct{}{}:
 	default:

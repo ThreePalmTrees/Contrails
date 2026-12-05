@@ -24,6 +24,19 @@ type ProcessCallbacks struct {
 	Filters ContrailFilters
 }
 
+// ChangeHandler is notified when an agent's underlying data store changes.
+// Each store-backed driver calls it with its own source type so the
+// application layer can process the matching projects without knowing which
+// agent reported the change.
+type ChangeHandler interface {
+	// OnSourceChanged is called (from a background goroutine) whenever a
+	// write is detected on the agent's data store. sourceType is the
+	// agent's source type string (e.g. "cursor", "opencode"). The
+	// implementation is expected to be non-blocking or to manage its own
+	// goroutine lifetime.
+	OnSourceChanged(sourceType string)
+}
+
 // AgentDriver encapsulates agent-specific lifecycle behavior.
 // Each agent type (VS Code, Claude Code, Cursor, etc.) implements
 // this interface so that the application layer can manage projects

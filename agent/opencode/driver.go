@@ -14,16 +14,9 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// ChangeHandler is notified when the OpenCode database changes. The
-// application layer implements this interface to bridge driver events back
-// into the project processing pipeline.
-type ChangeHandler interface {
-	// OnOpenCodeDatabaseChanged is called (from a background goroutine)
-	// whenever a write is detected on the OpenCode database. The
-	// implementation should process all active OpenCode projects and is
-	// expected to be non-blocking or to manage its own goroutine lifetime.
-	OnOpenCodeDatabaseChanged()
-}
+// sourceType is the agent source type string this driver reports to its
+// ChangeHandler.
+const sourceType = "opencode"
 
 // Driver implements agent.AgentDriver for OpenCode.
 //
@@ -51,13 +44,13 @@ type Driver struct {
 	// for each session ID. Used to skip unchanged sessions.
 	lastTimestamps map[string]int64
 
-	changeHandler ChangeHandler
+	changeHandler agent.ChangeHandler
 	logger        agent.Logger
 }
 
 // NewDriver creates an OpenCode driver. handler receives database-change
 // notifications; logger is used for non-fatal warnings.
-func NewDriver(handler ChangeHandler, logger agent.Logger) *Driver {
+func NewDriver(handler agent.ChangeHandler, logger agent.Logger) *Driver {
 	return &Driver{
 		changeHandler:  handler,
 		logger:         logger,
@@ -252,7 +245,7 @@ func (d *Driver) startWatcherLocked() error {
 					return
 				}
 				if isOpenCodeDBEvent(event) {
-					debounced(d.changeHandler.OnOpenCodeDatabaseChanged)
+					debounced(func() { d.changeHandler.OnSourceChanged(sourceType) })
 				}
 			case err, ok := <-w.Errors:
 				if !ok {

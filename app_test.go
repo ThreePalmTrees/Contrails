@@ -1318,89 +1318,118 @@ func (d *recordingDriver) ProcessAll(sourceDir, outputDir string, _ agent.Proces
 	return d.processAllCount, nil
 }
 
-func TestAppOpenCodeChangeHandler_ProcessesActiveOpenCodeProjects(t *testing.T) {
-	app, _, emitter := newTestAppWithRecorders(t)
-	driver := &recordingDriver{processAllCount: 2}
-	app.drivers[AgentSourceOpenCode] = driver
-
-	outputDir := t.TempDir()
-	if err := app.SaveProjects([]Project{{
-		ID:            "project-opencode",
-		Name:          "OpenCode project",
-		Active:        true,
-		WorkspacePath: "/tmp/opencode-project",
-		OutputDir:     outputDir,
-		Sources: []AgentSource{{
-			Type:     AgentSourceOpenCode,
-			WatchDir: "/tmp/opencode-project",
-		}},
-	}}); err != nil {
-		t.Fatalf("SaveProjects: %v", err)
-	}
-
-	app.OnOpenCodeDatabaseChanged()
-	app.waitGroup.Wait()
-
-	if len(driver.processAllCalls) != 1 {
-		t.Fatalf("ProcessAll called %d times, want 1", len(driver.processAllCalls))
-	}
-	call := driver.processAllCalls[0]
-	if call.sourceDir != "/tmp/opencode-project" {
-		t.Errorf("sourceDir = %q, want the source watch dir", call.sourceDir)
-	}
-	if call.outputDir != outputDir {
-		t.Errorf("outputDir = %q, want %q", call.outputDir, outputDir)
-	}
-
-	var changed bool
-	for _, event := range emitter.Events {
-		if event.Name == "opencode:changed" {
-			changed = true
-		}
-	}
-	if !changed {
-		t.Error("expected an opencode:changed event")
-	}
-}
-
-func TestAppOpenCodeChangeHandler_SkipsInactiveAndForeignSources(t *testing.T) {
-	app, _, _ := newTestAppWithRecorders(t)
-	driver := &recordingDriver{}
-	app.drivers[AgentSourceOpenCode] = driver
-
-	if err := app.SaveProjects([]Project{
+func TestAppOnSourceChanged(t *testing.T) {
+	tests := []struct {
+		name           string
+		sourceType     AgentSourceType
+		foreignType    AgentSourceType
+		registerDriver bool
+	}{
 		{
-			ID:     "project-inactive",
-			Name:   "Inactive",
-			Active: false,
-			Sources: []AgentSource{{
-				Type:     AgentSourceOpenCode,
-				WatchDir: "/tmp/inactive",
-			}},
+			name:           "cursor",
+			sourceType:     AgentSourceCursor,
+			foreignType:    AgentSourceOpenCode,
+			registerDriver: true,
 		},
 		{
-			ID:     "project-cursor",
-			Name:   "Cursor only",
-			Active: true,
-			Sources: []AgentSource{{
-				Type:     AgentSourceCursor,
-				WatchDir: "/tmp/cursor-only",
-			}},
+			name:           "opencode",
+			sourceType:     AgentSourceOpenCode,
+			foreignType:    AgentSourceCursor,
+			registerDriver: true,
 		},
-	}); err != nil {
-		t.Fatalf("SaveProjects: %v", err)
+		{
+			name:           "no driver registered",
+			sourceType:     AgentSourceCursor,
+			foreignType:    AgentSourceOpenCode,
+			registerDriver: false,
+		},
 	}
 
-	app.OnOpenCodeDatabaseChanged()
-	app.waitGroup.Wait()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app, _, emitter := newTestAppWithRecorders(t)
+			driver := &recordingDriver{processAllCount: 2}
+			if tt.registerDriver {
+				app.drivers[tt.sourceType] = driver
+			}
 
-	if len(driver.processAllCalls) != 0 {
-		t.Errorf("ProcessAll called %d times, want 0", len(driver.processAllCalls))
+			outputDir := t.TempDir()
+			watchDir := "/tmp/" + string(tt.sourceType) + "-project"
+			if err := app.SaveProjects([]Project{
+				{
+					ID:            "project-" + string(tt.sourceType),
+					Name:          string(tt.sourceType) + " project",
+					Active:        true,
+					WorkspacePath: watchDir,
+					OutputDir:     outputDir,
+					Sources: []AgentSource{{
+						Type:     tt.sourceType,
+						WatchDir: watchDir,
+					}},
+				},
+				{
+					ID:     "project-inactive",
+					Name:   "Inactive",
+					Active: false,
+					Sources: []AgentSource{{
+						Type:     tt.sourceType,
+						WatchDir: "/tmp/inactive",
+					}},
+				},
+				{
+					ID:     "project-foreign",
+					Name:   "Foreign source only",
+					Active: true,
+					Sources: []AgentSource{{
+						Type:     tt.foreignType,
+						WatchDir: "/tmp/foreign",
+					}},
+				},
+			}); err != nil {
+				t.Fatalf("SaveProjects: %v", err)
+			}
+
+			app.OnSourceChanged(string(tt.sourceType))
+			app.waitGroup.Wait()
+
+			if !tt.registerDriver {
+				if len(driver.processAllCalls) != 0 {
+					t.Errorf("ProcessAll called %d times, want 0", len(driver.processAllCalls))
+				}
+				if len(emitter.Events) != 0 {
+					t.Errorf("emitted %d events, want 0", len(emitter.Events))
+				}
+				return
+			}
+
+			if len(driver.processAllCalls) != 1 {
+				t.Fatalf("ProcessAll called %d times, want 1", len(driver.processAllCalls))
+			}
+			call := driver.processAllCalls[0]
+			if call.sourceDir != watchDir {
+				t.Errorf("sourceDir = %q, want %q", call.sourceDir, watchDir)
+			}
+			if call.outputDir != outputDir {
+				t.Errorf("outputDir = %q, want %q", call.outputDir, outputDir)
+			}
+
+			wantEvent := string(tt.sourceType) + ":changed"
+			foreignEvent := string(tt.foreignType) + ":changed"
+			var changed, foreignChanged bool
+			for _, event := range emitter.Events {
+				if event.Name == wantEvent {
+					changed = true
+				}
+				if event.Name == foreignEvent {
+					foreignChanged = true
+				}
+			}
+			if !changed {
+				t.Errorf("expected a %s event", wantEvent)
+			}
+			if foreignChanged {
+				t.Errorf("unexpected %s event", foreignEvent)
+			}
+		})
 	}
-}
-
-func TestAppOpenCodeChangeHandler_NoDriverRegistered(t *testing.T) {
-	app, _, _ := newTestAppWithRecorders(t)
-	// No OpenCode driver registered: must return without panicking.
-	app.OnOpenCodeDatabaseChanged()
 }

@@ -13,16 +13,9 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// ChangeHandler is notified when the Cursor state database changes.
-// The application layer implements this interface to bridge driver events
-// back into the project processing pipeline.
-type ChangeHandler interface {
-	// OnCursorDatabaseChanged is called (from a background goroutine) whenever
-	// a write is detected on the Cursor state database. The implementation
-	// should process all active Cursor projects and is expected to be
-	// non-blocking or to manage its own goroutine lifetime.
-	OnCursorDatabaseChanged()
-}
+// sourceType is the agent source type string this driver reports to its
+// ChangeHandler.
+const sourceType = "cursor"
 
 // Driver implements agent.AgentDriver for Cursor.
 // It opens the Cursor SQLite state database read-only, discovers composer
@@ -51,7 +44,7 @@ type Driver struct {
 	// processed for each composer ID. Used to skip unchanged sessions.
 	lastTimestamps map[string]int64
 
-	changeHandler ChangeHandler
+	changeHandler agent.ChangeHandler
 	logger        agent.Logger
 }
 
@@ -64,7 +57,7 @@ type workspaceRegistration struct {
 
 // NewDriver creates a Cursor driver. handler receives database-change
 // notifications; logger is used for non-fatal warnings.
-func NewDriver(handler ChangeHandler, logger agent.Logger) *Driver {
+func NewDriver(handler agent.ChangeHandler, logger agent.Logger) *Driver {
 	return &Driver{
 		changeHandler:  handler,
 		logger:         logger,
@@ -316,7 +309,7 @@ func (d *Driver) startWatcherLocked() error {
 					return
 				}
 				if isCursorDBEvent(event) {
-					debounced(d.changeHandler.OnCursorDatabaseChanged)
+					debounced(func() { d.changeHandler.OnSourceChanged(sourceType) })
 				}
 			case err, ok := <-w.Errors:
 				if !ok {

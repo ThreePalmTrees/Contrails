@@ -23,7 +23,7 @@ func newChangeRecorder() *changeRecorder {
 	return &changeRecorder{changes: make(chan struct{}, 1)}
 }
 
-func (r *changeRecorder) OnCursorDatabaseChanged() {
+func (r *changeRecorder) OnSourceChanged(string) {
 	select {
 	case r.changes <- struct{}{}:
 	default:

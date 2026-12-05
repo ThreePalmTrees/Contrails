@@ -1852,21 +1852,21 @@ func (app *App) BrowseCursorProjects() ([]cursor.ScannedProject, error) {
 	return cursor.BrowseProjects()
 }
 
-// OnCursorDatabaseChanged is called by the Cursor driver whenever the
-// state.vscdb file changes. It triggers incremental processing for every
-// active project that has a Cursor source.
+// OnSourceChanged is called by store-backed drivers (Cursor, OpenCode, later
+// Codex) whenever their data store changes. It triggers incremental
+// processing for every active project that has a source of sourceType.
 //
-// This method satisfies the cursor.ChangeHandler interface.
+// This method satisfies the agent.ChangeHandler interface.
 // Guidelines: Don't fire-and-forget goroutines — track with WaitGroup (go-style-guide.md)
-func (app *App) OnCursorDatabaseChanged() {
-	projects, err := app.GetProjects()
-	if err != nil {
-		logWarningf(app.logger, "Cursor change handler: failed to load projects: %v", err)
+func (app *App) OnSourceChanged(sourceType string) {
+	driver, ok := app.drivers[AgentSourceType(sourceType)]
+	if !ok {
 		return
 	}
 
-	cursorDriver, ok := app.drivers[AgentSourceCursor]
-	if !ok {
+	projects, err := app.GetProjects()
+	if err != nil {
+		logWarningf(app.logger, "%s change handler: failed to load projects: %v", sourceType, err)
 		return
 	}
 
@@ -1875,16 +1875,16 @@ func (app *App) OnCursorDatabaseChanged() {
 			continue
 		}
 
-		// Only process Cursor sources — other agents (VS Code, Claude Code)
-		// have their own watchers and should not be triggered here.
-		var cursorSource *AgentSource
+		// Only process sources of this type — other agents have their own
+		// watchers and should not be triggered here.
+		var source *AgentSource
 		for i := range project.Sources {
-			if project.Sources[i].Type == AgentSourceCursor {
-				cursorSource = &project.Sources[i]
+			if string(project.Sources[i].Type) == sourceType {
+				source = &project.Sources[i]
 				break
 			}
 		}
-		if cursorSource == nil {
+		if source == nil {
 			continue
 		}
 
@@ -1893,24 +1893,24 @@ func (app *App) OnCursorDatabaseChanged() {
 			defer app.waitGroup.Done()
 			// Notify the frontend so it can refresh the chat file list even
 			// when no new files are written (e.g. new empty chat, mid-stream).
-			app.emitter.Emit("cursor:changed", map[string]string{"projectId": p.ID})
+			app.emitter.Emit(sourceType+":changed", map[string]string{"projectId": p.ID})
 
 			watchDir := effectiveWatchDir(source, p)
 			if watchDir == "" {
 				return
 			}
 
-			count, err := cursorDriver.ProcessAll(watchDir, p.OutputDir, app.makeProcessCallbacks(p.ID))
+			count, err := driver.ProcessAll(watchDir, p.OutputDir, app.makeProcessCallbacks(p.ID))
 			if err != nil {
-				logWarningf(app.logger, "Cursor: processing error for %s: %v", p.Name, err)
+				logWarningf(app.logger, "%s: processing error for %s: %v", sourceType, p.Name, err)
 			} else if count > 0 {
-				logInfof(app.logger, "Cursor: processed %d session(s) for %s", count, p.Name)
+				logInfof(app.logger, "%s: processed %d session(s) for %s", sourceType, count, p.Name)
 				if err := app.updateLastProcessed(p.ID); err != nil {
 					logWarningf(app.logger, "Failed to update lastProcessed: %v", err)
 				}
-				app.analytics.TrackProcessAll("cursor", count)
+				app.analytics.TrackProcessAll(sourceType, count)
 			}
-		}(project, *cursorSource)
+		}(project, *source)
 	}
 }
 
@@ -1921,68 +1921,6 @@ func (app *App) OnCursorDatabaseChanged() {
 // most-recent activity first.
 func (app *App) BrowseOpenCodeProjects() ([]opencode.ScannedProject, error) {
 	return opencode.BrowseProjects()
-}
-
-// OnOpenCodeDatabaseChanged is called by the OpenCode driver whenever the
-// global OpenCode database changes. It triggers incremental processing for
-// every active project that has an OpenCode source.
-//
-// This method satisfies the opencode.ChangeHandler interface.
-// Guidelines: Don't fire-and-forget goroutines — track with WaitGroup (go-style-guide.md)
-func (app *App) OnOpenCodeDatabaseChanged() {
-	projects, err := app.GetProjects()
-	if err != nil {
-		logWarningf(app.logger, "OpenCode change handler: failed to load projects: %v", err)
-		return
-	}
-
-	opencodeDriver, ok := app.drivers[AgentSourceOpenCode]
-	if !ok {
-		return
-	}
-
-	for _, project := range projects {
-		if !project.Active {
-			continue
-		}
-
-		// Only process OpenCode sources — other agents have their own
-		// watchers and should not be triggered here.
-		var opencodeSource *AgentSource
-		for i := range project.Sources {
-			if project.Sources[i].Type == AgentSourceOpenCode {
-				opencodeSource = &project.Sources[i]
-				break
-			}
-		}
-		if opencodeSource == nil {
-			continue
-		}
-
-		app.waitGroup.Add(1)
-		go func(p Project, source AgentSource) {
-			defer app.waitGroup.Done()
-			// Notify the frontend so it can refresh the chat file list even
-			// when no new files are written (e.g. new empty session).
-			app.emitter.Emit("opencode:changed", map[string]string{"projectId": p.ID})
-
-			watchDir := effectiveWatchDir(source, p)
-			if watchDir == "" {
-				return
-			}
-
-			count, err := opencodeDriver.ProcessAll(watchDir, p.OutputDir, app.makeProcessCallbacks(p.ID))
-			if err != nil {
-				logWarningf(app.logger, "OpenCode: processing error for %s: %v", p.Name, err)
-			} else if count > 0 {
-				logInfof(app.logger, "OpenCode: processed %d session(s) for %s", count, p.Name)
-				if err := app.updateLastProcessed(p.ID); err != nil {
-					logWarningf(app.logger, "Failed to update lastProcessed: %v", err)
-				}
-				app.analytics.TrackProcessAll("opencode", count)
-			}
-		}(project, *opencodeSource)
-	}
 }
 
 // ProcessClaudeCodeSessions processes all .jsonl session files for a Claude Code
