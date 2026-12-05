@@ -42,6 +42,7 @@ type sessionInfo struct {
 	lastActivityAt int64
 	signature      string
 	directory      string
+	path           string
 }
 
 // cachedFile is one file's first-line data, valid for one size and mtime.
@@ -202,6 +203,7 @@ func (s *scanner) scan() ([]sessionInfo, error) {
 			lastActivityAt: activity.UnixMilli(),
 			signature:      fileSignature(group.files, title),
 			directory:      current.meta.cwd,
+			path:           current.path,
 		})
 	}
 
