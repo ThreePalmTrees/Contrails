@@ -54,6 +54,15 @@ func NewApp() *App {
 	}
 }
 
+// registerStoreDrivers registers the drivers whose sessions live in a global
+// store and which do not need the VS Code directory watcher. They are
+// registered before the watcher is created so preview and single-file
+// processing work for them even when startup returns early.
+func (app *App) registerStoreDrivers() {
+	app.drivers[AgentSourceCursor] = cursor.NewDriver(app, app.logger)
+	app.drivers[AgentSourceOpenCode] = opencode.NewDriver(app, app.logger)
+}
+
 // startup is called when the app starts
 func (app *App) startup(ctx context.Context) {
 	app.ctx = ctx
@@ -62,6 +71,8 @@ func (app *App) startup(ctx context.Context) {
 	app.logger = &WailsLogger{ctx: ctx}
 	app.emitter = &WailsEventEmitter{ctx: ctx}
 	app.dialogOpener = &WailsDialogOpener{ctx: ctx}
+
+	app.registerStoreDrivers()
 
 	// Style: Descriptive Naming (go-style-guide.md)
 	newWatcher, err := NewWatcher(app.logger, app.emitter)
@@ -88,8 +99,6 @@ func (app *App) startup(ctx context.Context) {
 	// Create agent drivers (OCP: new agents register here, no other changes needed)
 	app.drivers[AgentSourceVSCode] = vscode.NewDriver(app.watcher, app.logger)
 	app.drivers[AgentSourceClaudeCode] = claudecode.NewDriver(app.signalWatcher, app.hookEnforcer, app.watcher, app.logger)
-	app.drivers[AgentSourceCursor] = cursor.NewDriver(app, app.logger)
-	app.drivers[AgentSourceOpenCode] = opencode.NewDriver(app, app.logger)
 
 	// Initialize analytics (no-ops if PostHogAPIKey is empty)
 	app.analytics = NewAnalytics(PostHogAPIKey, app.logger, app.GetProjects)
@@ -1055,27 +1064,25 @@ func (app *App) processFile(filePath, outputDir string) (time.Duration, error) {
 	return duration, err
 }
 
-// processFileWithSource parses and writes a session using the correct parser
-// for the given sourceType ("vscode", "claudecode", "cursor", or "opencode").
+// parserFor returns the parser for sourceType. A registered driver supplies
+// it; with no driver registered (startup failed, or a test built the App with
+// NewApp) the zero-value VS Code parser is used, matching the previous
+// default case.
+func (app *App) parserFor(sourceType string) agent.SessionParser {
+	if driver, ok := app.drivers[AgentSourceType(sourceType)]; ok && driver != nil {
+		if parser := driver.Parser(); parser != nil {
+			return parser
+		}
+	}
+	return &vscode.Parser{}
+}
+
+// processFileWithSource parses and writes a session using the parser of the
+// driver registered for sourceType ("vscode", "claudecode", "cursor", or "opencode").
 func (app *App) processFileWithSource(filePath, sourceType, outputDir string) (string, time.Duration, error) {
 	start := time.Now()
 
-	var parsed *agent.ParsedSession
-	var err error
-	switch AgentSourceType(sourceType) {
-	case AgentSourceClaudeCode:
-		p := &claudecode.Parser{}
-		parsed, err = p.ParseFile(filePath)
-	case AgentSourceCursor:
-		p := &cursor.Parser{}
-		parsed, err = p.ParseFile(filePath)
-	case AgentSourceOpenCode:
-		p := &opencode.Parser{}
-		parsed, err = p.ParseFile(filePath)
-	default:
-		p := &vscode.Parser{}
-		parsed, err = p.ParseFile(filePath)
-	}
+	parsed, err := app.parserFor(sourceType).ParseFile(filePath)
 	if err != nil {
 		return "", 0, err
 	}
@@ -1682,23 +1689,7 @@ func (app *App) UnignoreChat(projectID, filePath string) error {
 // PreviewChatFile parses a single chat session file and returns the rendered
 // markdown content as a string without writing anything to disk.
 func (app *App) PreviewChatFile(filePath, sourceType string) (string, error) {
-	var parsed *agent.ParsedSession
-	var err error
-
-	switch AgentSourceType(sourceType) {
-	case AgentSourceClaudeCode:
-		p := &claudecode.Parser{}
-		parsed, err = p.ParseFile(filePath)
-	case AgentSourceCursor:
-		p := &cursor.Parser{}
-		parsed, err = p.ParseFile(filePath)
-	case AgentSourceOpenCode:
-		p := &opencode.Parser{}
-		parsed, err = p.ParseFile(filePath)
-	default:
-		p := &vscode.Parser{}
-		parsed, err = p.ParseFile(filePath)
-	}
+	parsed, err := app.parserFor(sourceType).ParseFile(filePath)
 	if err != nil {
 		return "", fmt.Errorf("parsing file: %w", err)
 	}

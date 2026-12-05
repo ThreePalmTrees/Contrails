@@ -68,4 +68,9 @@ type AgentDriver interface {
 	// contrail markdown files to outputDir. This is the "Process All Now"
 	// path. Returns the number of sessions processed.
 	ProcessAll(sourceDir, outputDir string, callbacks ProcessCallbacks) (int, error)
+
+	// Parser returns the parser that turns one of this agent's session
+	// files into a ParsedSession. The application layer calls it instead
+	// of switching on the agent type.
+	Parser() SessionParser
 }

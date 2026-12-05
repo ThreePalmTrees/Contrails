@@ -1313,6 +1313,8 @@ func (d *recordingDriver) Teardown(string) error { return nil }
 func (d *recordingDriver) Activate(_, _, _ string) error { return nil }
 func (d *recordingDriver) Deactivate(_, _ string)        {}
 
+func (d *recordingDriver) Parser() agent.SessionParser { return &vscode.Parser{} }
+
 func (d *recordingDriver) ProcessAll(sourceDir, outputDir string, _ agent.ProcessCallbacks) (int, error) {
 	d.processAllCalls = append(d.processAllCalls, processAllCall{sourceDir: sourceDir, outputDir: outputDir})
 	return d.processAllCount, nil

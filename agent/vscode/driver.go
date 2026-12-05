@@ -37,6 +37,9 @@ func NewDriver(watcher DirectoryWatcher, logger agent.Logger) *Driver {
 	}
 }
 
+// Parser returns the VS Code session parser.
+func (d *Driver) Parser() agent.SessionParser { return &Parser{} }
+
 // Setup is a no-op for VS Code — no one-time installation is needed.
 func (d *Driver) Setup(workspacePath string) error {
 	return nil

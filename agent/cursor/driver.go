@@ -77,6 +77,9 @@ func NewDriver(handler agent.ChangeHandler, logger agent.Logger) *Driver {
 	return d
 }
 
+// Parser returns the Cursor session parser.
+func (d *Driver) Parser() agent.SessionParser { return &Parser{} }
+
 // Setup is a no-op for Cursor — no hooks or directories need to be created.
 func (d *Driver) Setup(_ string) error { return nil }
 

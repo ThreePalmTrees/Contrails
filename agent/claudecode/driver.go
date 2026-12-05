@@ -41,6 +41,9 @@ func NewDriver(signalWatcher *SignalWatcher, hookEnforcer *HookEnforcer, directo
 	}
 }
 
+// Parser returns the Claude Code session parser.
+func (d *Driver) Parser() agent.SessionParser { return &Parser{} }
+
 // Setup installs the Claude Code Stop hook into the project's
 // .claude/settings.local.json so that session-end signals are emitted.
 func (d *Driver) Setup(workspacePath string) error {

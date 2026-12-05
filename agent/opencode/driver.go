@@ -72,6 +72,9 @@ func NewDriver(handler agent.ChangeHandler, logger agent.Logger) *Driver {
 	return d
 }
 
+// Parser returns the OpenCode session parser.
+func (d *Driver) Parser() agent.SessionParser { return &Parser{} }
+
 // Setup is a no-op for OpenCode — it has no hook system.
 func (d *Driver) Setup(_ string) error { return nil }
 
