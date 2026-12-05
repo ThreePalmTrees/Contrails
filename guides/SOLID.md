@@ -303,8 +303,7 @@ After this, `app.go` knows nothing about how agents process files — it just ca
 - [x] Move Claude Code processing into `claudecode.Driver`
   - `ProcessAll` (list session files → parse → write)
 - [x] Update `app.go` to call `driver.ProcessAll(...)` generically
-  - `ProcessChatSessions` and `ProcessClaudeCodeSessions` are now thin wrappers
-  - Added `ProcessAllSessions(projectID)` unified method
+  - `ProcessAllSessions(projectID)` is the one "Process now" entry point; it calls every source's driver, so no agent has its own wrapper
   - Added `makeProcessCallbacks(projectID)` callback builder
   - Added `ProcessCallbacks` struct to `agent/driver.go`
 - [x] Startup healing delegates to `vscode.Driver.HealContrailNames`
