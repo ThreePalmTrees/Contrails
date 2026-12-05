@@ -3,6 +3,7 @@ package opencode
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -21,8 +22,8 @@ const sourceType = "opencode"
 // Driver implements agent.AgentDriver for OpenCode.
 //
 // The OpenCode database is global — one file holds every project's sessions
-// — so a single file watcher on the data directory serves all registered
-// projects, and Activate/Deactivate only count projects.
+// — so a single file watcher serves all registered projects, and
+// Activate/Deactivate only count projects.
 //
 // Style: Verify Interface Compliance (go-style-guide.md)
 var _ agent.AgentDriver = (*Driver)(nil)
@@ -52,14 +53,31 @@ func NewDriver(handler agent.ChangeHandler, logger agent.Logger) *Driver {
 		logger:         logger,
 		lastTimestamps: make(map[string]int64),
 	}
+	var memoryWarn sync.Once
 	d.watcher = fswatch.New(fswatch.Options{
 		OnChange: func() {
 			d.changeHandler.OnSourceChanged(sourceType)
 		},
 		Filter: func(_ *fswatch.Watcher, event fsnotify.Event) bool {
-			return isOpenCodeDBEvent(event)
+			return isOpenCodeDBEvent(event) ||
+				isOpenCodeDBOverrideEvent(event, openCodeDBOverrideBase())
 		},
 		Folders: func() []string {
+			override := os.Getenv("OPENCODE_DB")
+			if override == ":memory:" {
+				memoryWarn.Do(func() {
+					agent.LogWarningf(logger, "OpenCode: OPENCODE_DB is :memory:, database changes are not watched")
+				})
+				return nil
+			}
+			if filepath.IsAbs(override) {
+				path, err := dbPath()
+				if err != nil {
+					agent.LogWarningf(logger, "OpenCode: cannot resolve database path: %v", err)
+					return nil
+				}
+				return []string{filepath.Dir(path)}
+			}
 			dir, err := dataDir()
 			if err != nil {
 				agent.LogWarningf(logger, "OpenCode: cannot resolve data directory: %v", err)
@@ -239,4 +257,27 @@ func isOpenCodeDBEvent(event fsnotify.Event) bool {
 		}
 	}
 	return false
+}
+
+// openCodeDBOverrideBase returns the base name of the database named by an
+// absolute OPENCODE_DB, or "" when the override is absent, relative, or
+// in-memory.
+func openCodeDBOverrideBase() string {
+	override := os.Getenv("OPENCODE_DB")
+	if !filepath.IsAbs(override) {
+		return ""
+	}
+	return filepath.Base(override)
+}
+
+// isOpenCodeDBOverrideEvent reports whether an fsnotify event is a write to
+// the database named by an absolute OPENCODE_DB or one of its WAL sidecars.
+// That database can have any name, so its base name is matched exactly
+// rather than by the opencode prefix used inside the data directory.
+func isOpenCodeDBOverrideEvent(event fsnotify.Event, base string) bool {
+	if base == "" || event.Op&(fsnotify.Write|fsnotify.Create) == 0 {
+		return false
+	}
+	name := filepath.Base(event.Name)
+	return name == base || name == base+"-wal" || name == base+"-shm"
 }

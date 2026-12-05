@@ -3,6 +3,7 @@ package opencode
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,17 +27,43 @@ func (noopChangeHandler) OnSourceChanged(string) {}
 // changeRecorder records database-change notifications.
 type changeRecorder struct {
 	changes chan struct{}
+	sources chan string
 }
 
 func newChangeRecorder() *changeRecorder {
-	return &changeRecorder{changes: make(chan struct{}, 1)}
+	return &changeRecorder{
+		changes: make(chan struct{}, 1),
+		sources: make(chan string, 8),
+	}
 }
 
-func (r *changeRecorder) OnSourceChanged(string) {
+func (r *changeRecorder) OnSourceChanged(source string) {
 	select {
 	case r.changes <- struct{}{}:
 	default:
 	}
+	select {
+	case r.sources <- source:
+	default:
+	}
+}
+
+// recordingLogger keeps warnings so tests can assert what was logged.
+type recordingLogger struct {
+	warnings []string
+}
+
+func (l *recordingLogger) Info(string)        {}
+func (l *recordingLogger) Warning(msg string) { l.warnings = append(l.warnings, msg) }
+func (l *recordingLogger) Error(string)       {}
+
+func (l *recordingLogger) hasWarning(substring string) bool {
+	for _, warning := range l.warnings {
+		if strings.Contains(warning, substring) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestWatcherStaysActiveUntilLastDeactivation registers one workspace twice,
@@ -115,6 +142,95 @@ func writeDB(t *testing.T, dbFile string) {
 	}
 }
 
+// expectSource checks that the change notification carried the OpenCode
+// source type.
+func expectSource(t *testing.T, sources <-chan string) {
+	t.Helper()
+	select {
+	case got := <-sources:
+		if got != sourceType {
+			t.Fatalf("OnSourceChanged source = %q, want %q", got, sourceType)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("change notification did not carry a source")
+	}
+}
+
+// writeAndExpectNoChangeTo writes path and checks no notification arrives.
+func writeAndExpectNoChangeTo(t *testing.T, path string, changes <-chan struct{}) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("write"), 0o644); err != nil {
+		t.Fatalf("writing %s: %v", filepath.Base(path), err)
+	}
+	select {
+	case <-changes:
+		t.Fatalf("change handler fired after writing to %s", filepath.Base(path))
+	case <-time.After(3 * time.Second):
+	}
+}
+
+// TestWatcherTracksAbsoluteOpenCodeDB checks that an OPENCODE_DB outside the
+// data directory is watched in its own folder, and that writes to the
+// database and its WAL sidecar notify while an unrelated file does not.
+func TestWatcherTracksAbsoluteOpenCodeDB(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+
+	// The database lives in a folder outside the OpenCode data folder.
+	dbDir := filepath.Join(root, "elsewhere")
+	if err := os.MkdirAll(dbDir, 0o755); err != nil {
+		t.Fatalf("creating database directory: %v", err)
+	}
+	dbFile := filepath.Join(dbDir, "my.db")
+	if err := os.WriteFile(dbFile, nil, 0o644); err != nil {
+		t.Fatalf("creating my.db: %v", err)
+	}
+	t.Setenv("OPENCODE_DB", dbFile)
+
+	recorder := newChangeRecorder()
+	driver := NewDriver(recorder, testLogger{})
+
+	workspacePath := filepath.Join(root, "workspace")
+	if err := driver.Activate("", workspacePath, ""); err != nil {
+		t.Fatalf("Activate: %v", err)
+	}
+	defer driver.Deactivate(workspacePath, "")
+
+	writeAndExpectChange(t, dbFile, recorder.changes)
+	expectSource(t, recorder.sources)
+
+	writeAndExpectChange(t, dbFile+"-wal", recorder.changes)
+	expectSource(t, recorder.sources)
+
+	writeAndExpectNoChangeTo(t, filepath.Join(dbDir, "notes.txt"), recorder.changes)
+}
+
+// TestWatcherIgnoresMemoryDatabase checks that :memory: watches nothing and
+// logs one warning.
+func TestWatcherIgnoresMemoryDatabase(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	t.Setenv("OPENCODE_DB", ":memory:")
+
+	logger := &recordingLogger{}
+	driver := NewDriver(noopChangeHandler{}, logger)
+
+	workspacePath := filepath.Join(root, "workspace")
+	if err := driver.Activate("", workspacePath, ""); err != nil {
+		t.Fatalf("Activate: %v", err)
+	}
+	defer driver.Deactivate(workspacePath, "")
+
+	if len(logger.warnings) != 1 {
+		t.Fatalf("logged %d warnings, want 1: %v", len(logger.warnings), logger.warnings)
+	}
+	if !logger.hasWarning(":memory:") {
+		t.Errorf("warning does not mention :memory:: %q", logger.warnings[0])
+	}
+}
+
 func TestIsOpenCodeDBEvent(t *testing.T) {
 	cases := []struct {
 		name string
@@ -139,6 +255,29 @@ func TestIsOpenCodeDBEvent(t *testing.T) {
 		event := fsnotify.Event{Name: tc.name, Op: tc.op}
 		if got := isOpenCodeDBEvent(event); got != tc.want {
 			t.Errorf("isOpenCodeDBEvent(%s, %v) = %v, want %v", tc.name, tc.op, got, tc.want)
+		}
+	}
+}
+
+func TestIsOpenCodeDBOverrideEvent(t *testing.T) {
+	cases := []struct {
+		name string
+		op   fsnotify.Op
+		base string
+		want bool
+	}{
+		{"my.db", fsnotify.Write, "my.db", true},
+		{"my.db-wal", fsnotify.Write, "my.db", true},
+		{"my.db-shm", fsnotify.Create, "my.db", true},
+		{"my.db", fsnotify.Remove, "my.db", false},
+		{"other.db", fsnotify.Write, "my.db", false},
+		{"my.db", fsnotify.Write, "", false},
+	}
+
+	for _, tc := range cases {
+		event := fsnotify.Event{Name: tc.name, Op: tc.op}
+		if got := isOpenCodeDBOverrideEvent(event, tc.base); got != tc.want {
+			t.Errorf("isOpenCodeDBOverrideEvent(%s, %v, %q) = %v, want %v", tc.name, tc.op, tc.base, got, tc.want)
 		}
 	}
 }
