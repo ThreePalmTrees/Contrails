@@ -212,6 +212,63 @@ func TestWatcherNoChangeAfterStopWithPendingCallback(t *testing.T) {
 	expectNoChange(t, ch, 4*testDebounce)
 }
 
+func TestWatcherRegisterAndUnregisterDuringStop(t *testing.T) {
+	dir := t.TempDir()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+
+	w := New(Options{
+		Debounce: testDebounce,
+		OnChange: func() {
+			close(entered)
+			<-release
+		},
+		Filter:  writeOnly,
+		Folders: func() []string { return []string{dir} },
+	})
+	w.Register("a")
+
+	writeFile(t, dir, "trigger")
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for OnChange to run")
+	}
+
+	unregistered := make(chan struct{})
+	go func() {
+		w.Unregister("a")
+		close(unregistered)
+	}()
+
+	// Wait until stopLocked has marked the watcher stopped and is waiting
+	// for the running OnChange to release cbMu.
+	deadline := time.Now().Add(5 * time.Second)
+	for !w.stopped.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for the watcher to begin stopping")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	w.Register("b")
+	w.Unregister("b")
+
+	close(release)
+	select {
+	case <-unregistered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for Unregister to return")
+	}
+
+	w.mu.Lock()
+	fsWatcher := w.fsWatcher
+	w.mu.Unlock()
+	if fsWatcher != nil {
+		t.Fatal("watcher is still running after its last registration was removed")
+	}
+}
+
 func TestWatcherPeriodicCheckTriggersOnlyWhenTrue(t *testing.T) {
 	ch := changeChan()
 	var checks atomic.Int32

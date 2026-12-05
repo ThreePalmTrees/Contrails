@@ -61,6 +61,8 @@ type Watcher struct {
 	stopCh        chan struct{}
 	doneCh        chan struct{}
 	debounced     func(func())
+	// stopping is true while stopLocked waits with the lock released.
+	stopping bool
 	// generation identifies one start/stop cycle, so a debounced call
 	// from a previous cycle cannot fire in the next one.
 	generation uint64
@@ -116,7 +118,7 @@ func (w *Watcher) Unregister(key string) {
 	}
 	delete(w.registrations, key)
 
-	if len(w.registrations) == 0 {
+	if len(w.registrations) == 0 && !w.stopping {
 		w.stopLocked()
 	}
 }
@@ -303,6 +305,7 @@ func (w *Watcher) stopLocked() {
 		return
 	}
 
+	w.stopping = true
 	w.stopped.Store(true)
 	close(w.stopCh)
 	_ = w.fsWatcher.Close()
@@ -317,6 +320,7 @@ func (w *Watcher) stopLocked() {
 	<-doneCh
 
 	w.mu.Lock()
+	w.stopping = false
 	w.fsWatcher = nil
 	w.stopCh = nil
 	w.doneCh = nil
