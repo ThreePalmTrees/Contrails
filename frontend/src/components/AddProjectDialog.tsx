@@ -287,11 +287,10 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
   const goToConfigure = async () => {
     if (!hasAnySelection) return;
 
-    // Derive name and workspace path from the first selection in list order
-    const firstSelected = AGENTS.find((agent) => selectionFor(agent.type) !== null);
-    const selection = firstSelected ? selectionFor(firstSelected.type) : null;
-    const derivedName = selection?.displayName || "";
-    const derivedWorkspace = selection?.workspacePath || "";
+    // Derive name and workspace path: the first non-empty value in list order
+    const selections = AGENTS.map((agent) => selectionFor(agent.type));
+    const derivedName = selections.find((s) => s?.displayName)?.displayName || "";
+    const derivedWorkspace = selections.find((s) => s?.workspacePath)?.workspacePath || "";
 
     setName("");
     setDefaultName(derivedName);
