@@ -232,7 +232,12 @@ func (d *Driver) sweepSeen(outputDir string, onGone func(string, string)) {
 	}
 	var gone []string
 	for id := range set {
-		if !present[id] {
+		if present[id] {
+			continue
+		}
+		// The scanner skips compressed files, so a missing scan id is only
+		// gone when Store.Resolve cannot find it at all.
+		if _, err := d.store.Resolve(id); errors.Is(err, ErrNotFound) {
 			gone = append(gone, id)
 		}
 	}

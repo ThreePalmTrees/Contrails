@@ -73,6 +73,43 @@ func TestDriver_ReportsDeletedSeenSessionOnce(t *testing.T) {
 	}
 }
 
+func TestDriver_CompressedSessionIsNotReported(t *testing.T) {
+	root := t.TempDir()
+	cwd := t.TempDir()
+	outputDir := t.TempDir()
+	seenFile := filepath.Join(t.TempDir(), "codex-seen.json")
+	path := scannerPath(root, "2026-12-05T14-33-56", threadA)
+	writeScannerSession(t, path, threadA, cwd, time.Unix(1000, 0), "compress me", "")
+
+	driver := newSeenDriver(root, seenFile)
+	var events []goneEvent
+	callbacks := goneCallbacks(&events)
+	if _, err := driver.ProcessAll(cwd, outputDir, callbacks); err != nil {
+		t.Fatalf("first ProcessAll: %v", err)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".zst", []byte("not zstd"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.ProcessAll(cwd, outputDir, callbacks); err != nil {
+		t.Fatalf("ProcessAll after compression: %v", err)
+	}
+	if len(events) != 0 {
+		t.Errorf("events = %#v, want none for a compressed session", events)
+	}
+
+	data, err := os.ReadFile(seenFile)
+	if err != nil {
+		t.Fatalf("reading seen file: %v", err)
+	}
+	if !strings.Contains(string(data), threadA) {
+		t.Errorf("seen file = %s, want %s kept", data, threadA)
+	}
+}
+
 func TestDriver_ArchivedSessionIsNotReported(t *testing.T) {
 	root := t.TempDir()
 	cwd := t.TempDir()
