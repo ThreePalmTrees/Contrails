@@ -110,7 +110,7 @@ func historyRecordFor(line rolloutLine) (historyRecord, bool, error) {
 			record.kind = historyTurnStarted
 		case "task_complete":
 			record.kind = historyTurnComplete
-			record.errorText = payload.Error
+			record.errorText = payload.errorText()
 		case "turn_aborted":
 			record.kind = historyTurnAborted
 			record.reason = payload.Reason

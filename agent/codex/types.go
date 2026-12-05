@@ -52,10 +52,26 @@ type turnContext struct {
 type eventMsg struct {
 	Type             string          `json:"type"`
 	TurnID           string          `json:"turn_id"`
-	Error            string          `json:"error"`
+	Error            json.RawMessage `json:"error"`
 	Reason           string          `json:"reason"`
 	LastAgentMessage string          `json:"last_agent_message"`
 	Item             json.RawMessage `json:"item"`
+}
+
+// errorText returns a task_complete error's text. Codex writes the error as
+// an object with a message field; a plain string is accepted too.
+func (e eventMsg) errorText() string {
+	var detail struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(e.Error, &detail) == nil {
+		return detail.Message
+	}
+	var text string
+	if json.Unmarshal(e.Error, &text) == nil {
+		return text
+	}
+	return ""
 }
 
 // decodeLine decodes one raw rollout line. A malformed line returns an error

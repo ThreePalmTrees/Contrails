@@ -33,7 +33,7 @@ func TestReadHistory_Records(t *testing.T) {
 		historyLine(1, "event_msg", `{"type":"task_started","turn_id":"turn-1"}`),
 		historyLine(2, "turn_context", `{"model":"gpt-5","turn_id":"turn-1"}`),
 		historyLine(3, "event_msg", `{"type":"item_completed","turn_id":"turn-1","item":`+userItem+`}`),
-		historyLine(4, "event_msg", `{"type":"task_complete","turn_id":"turn-1","error":"boom"}`),
+		historyLine(4, "event_msg", `{"type":"task_complete","turn_id":"turn-1","error":{"message":"boom"}}`),
 		historyLine(5, "event_msg", `{"type":"turn_aborted","turn_id":"turn-1","reason":"interrupted"}`),
 		historyLine(6, "compacted", `{"message":"summary text"}`),
 	)

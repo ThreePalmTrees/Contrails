@@ -88,7 +88,7 @@ func TestItemType(t *testing.T) {
 }
 
 func TestEventMsgFields(t *testing.T) {
-	raw := `{"type":"task_complete","turn_id":"turn-1","error":"boom","last_agent_message":"done","item":{"type":"AgentMessage"}}`
+	raw := `{"type":"task_complete","turn_id":"turn-1","error":{"message":"boom"},"last_agent_message":"done","item":{"type":"AgentMessage"}}`
 
 	line, err := decodeLine([]byte(`{"type":"event_msg","payload":` + raw + `}`))
 	if err != nil {
@@ -104,8 +104,14 @@ func TestEventMsgFields(t *testing.T) {
 	if event.TurnID != "turn-1" {
 		t.Errorf("TurnID = %q, want turn-1", event.TurnID)
 	}
-	if event.Error != "boom" {
-		t.Errorf("Error = %q, want boom", event.Error)
+	if got := event.errorText(); got != "boom" {
+		t.Errorf("errorText() = %q, want boom", got)
+	}
+	if got := (eventMsg{Error: json.RawMessage(`"plain"`)}).errorText(); got != "plain" {
+		t.Errorf("errorText() for a string = %q, want plain", got)
+	}
+	if got := (eventMsg{}).errorText(); got != "" {
+		t.Errorf("errorText() without an error = %q, want empty", got)
 	}
 	if event.LastAgentMessage != "done" {
 		t.Errorf("LastAgentMessage = %q, want done", event.LastAgentMessage)
