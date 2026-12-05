@@ -120,7 +120,7 @@ func (p *Parser) buildSession(path string, meta rolloutMeta, messages []agent.Pa
 	if err != nil {
 		return nil, err
 	}
-	session.LastMessageAt = agent.FormatISO8601Timestamp(lastLine)
+	session.LastMessageAt = messageTimestamp(lastLine)
 
 	titles, err := readIndex(p.store.indexFile())
 	if err != nil {
@@ -151,7 +151,7 @@ func unsupportedSession(threadID string, createdAtMs int64, path, title, note st
 	}
 	if path != "" {
 		if lastLine, err := lastTimestamp(path); err == nil {
-			session.LastMessageAt = agent.FormatISO8601Timestamp(lastLine)
+			session.LastMessageAt = messageTimestamp(lastLine)
 		}
 	}
 

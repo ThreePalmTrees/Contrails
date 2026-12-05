@@ -3,7 +3,11 @@
 
 package codex
 
-import "contrails/agent"
+import (
+	"time"
+
+	"contrails/agent"
+)
 
 // subagentCall is one subagent part in a finished message list.
 type subagentCall struct {
@@ -222,7 +226,16 @@ func filesEdited(parts []agent.MessagePart) []string {
 	return files
 }
 
-// messageTimestamp formats a rollout timestamp like the other parsers.
+// messageTimestamp formats a rollout timestamp in local time, the same way
+// the session's created time is formatted, so every time in one contrail
+// uses one clock. A timestamp that does not parse is returned unchanged.
 func messageTimestamp(timestamp string) string {
-	return agent.FormatISO8601Timestamp(timestamp)
+	if timestamp == "" {
+		return "unknown"
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, timestamp)
+	if err != nil {
+		return timestamp
+	}
+	return agent.FormatTimestamp(parsed.UnixMilli())
 }

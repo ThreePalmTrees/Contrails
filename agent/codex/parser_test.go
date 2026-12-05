@@ -20,8 +20,10 @@ func parserStamp(minute, second int) string {
 }
 
 // parserDisplay is the human timestamp for parserStamp.
+// parserDisplay is a 14:mm:ss UTC line time as a contrail shows it: in
+// local time, like the created time.
 func parserDisplay(minute, second int) string {
-	return fmt.Sprintf("2026-12-05 14:%02d:%02d", minute, second)
+	return agent.FormatTimestamp(time.Date(2026, 12, 5, 14, minute, second, 0, time.UTC).UnixMilli())
 }
 
 // parserMetaLine builds the session_meta first line.

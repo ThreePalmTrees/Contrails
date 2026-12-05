@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"contrails/agent"
 )
@@ -14,8 +15,9 @@ func turnTime(second int) string {
 }
 
 // turnDisplay is the parsed-message timestamp for turnTime(second).
+// turnDisplay is turnTime as a contrail shows it: in local time.
 func turnDisplay(second int) string {
-	return fmt.Sprintf("2026-12-05 14:33:%02d", second)
+	return agent.FormatTimestamp(time.Date(2026, 12, 5, 14, 33, second, 0, time.UTC).UnixMilli())
 }
 
 func startedRecord(second int) historyRecord {
@@ -341,5 +343,22 @@ func TestTurnAssembler_DropsEmptyAssistant(t *testing.T) {
 	messages, _ := asm.finish()
 	if len(messages) != 0 {
 		t.Errorf("messages = %#v, want none", messages)
+	}
+}
+
+func TestMessageTimestamp_UsesLocalTime(t *testing.T) {
+	const raw = "2026-12-05T14:33:56.123Z"
+	parsed, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := messageTimestamp(raw), parsed.Local().Format("2006-01-02 15:04:05"); got != want {
+		t.Errorf("messageTimestamp(%q) = %q, want %q", raw, got, want)
+	}
+	if got := messageTimestamp(""); got != "unknown" {
+		t.Errorf("messageTimestamp(\"\") = %q, want unknown", got)
+	}
+	if got := messageTimestamp("not a time"); got != "not a time" {
+		t.Errorf("messageTimestamp(bad) = %q, want it unchanged", got)
 	}
 }
