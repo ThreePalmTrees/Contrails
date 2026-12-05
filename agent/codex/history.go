@@ -41,6 +41,15 @@ type historyRecord struct {
 // startOrdinal, session_meta lines, lines at or after endOrdinal and types the
 // assembler ignores are skipped. It returns the number of malformed lines.
 func readHistory(path string, startOrdinal, endOrdinal int, fn func(historyRecord)) (int, error) {
+	return readHistoryUntil(path, startOrdinal, endOrdinal, func(record historyRecord) bool {
+		fn(record)
+		return true
+	})
+}
+
+// readHistoryUntil is readHistory with a callback that reports whether to
+// continue. Returning false stops reading at that record.
+func readHistoryUntil(path string, startOrdinal, endOrdinal int, fn func(historyRecord) bool) (int, error) {
 	malformed := 0
 	stop := errors.New("codex: history end")
 	err := readRolloutLines(path, func(line []byte) error {
@@ -61,8 +70,8 @@ func readHistory(path string, startOrdinal, endOrdinal int, fn func(historyRecor
 			malformed++
 			return nil
 		}
-		if ok {
-			fn(record)
+		if ok && !fn(record) {
+			return stop
 		}
 		return nil
 	})
