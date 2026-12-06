@@ -4,7 +4,6 @@
 package codex
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +16,7 @@ import (
 
 	"contrails/agent"
 	"contrails/agent/fswatch"
+	"contrails/agent/seen"
 
 	"github.com/fsnotify/fsnotify"
 )
@@ -56,11 +56,9 @@ type Driver struct {
 
 	changeHandler agent.ChangeHandler
 	logger        agent.Logger
-	seenFile      string
+	seen          *seen.Set
 
 	mu             sync.Mutex
-	seen           map[string]map[string]map[string]bool
-	seenDirty      bool
 	watcher        *fswatch.Watcher
 	window         map[string]bool
 	lastSignatures map[signatureKey]string
@@ -88,8 +86,7 @@ func NewDriver(store Store, seenFile string, handler agent.ChangeHandler, logger
 		scanner:        newScanner(store),
 		changeHandler:  handler,
 		logger:         logger,
-		seenFile:       seenFile,
-		seen:           make(map[string]map[string]map[string]bool),
+		seen:           seen.Open("Codex", seenFile, store.root, logger),
 		window:         make(map[string]bool),
 		lastSignatures: make(map[signatureKey]string),
 		runs:           make(map[processKey]*runState),
@@ -98,7 +95,6 @@ func NewDriver(store Store, seenFile string, handler agent.ChangeHandler, logger
 		debounce:       2 * time.Second,
 		checkInterval:  time.Minute,
 	}
-	driver.loadSeen()
 	return driver
 }
 
@@ -123,126 +119,6 @@ func (d *Driver) ListSessions(watchDir string) ([]agent.SessionSummary, error) {
 		return nil, fmt.Errorf("codex: listing sessions: %w", err)
 	}
 	return summaries, nil
-}
-
-// loadSeen reads the persisted seen set. The current shape is store root →
-// output folder → thread ids; a legacy output folder → ids file is loaded
-// under the current store root. A missing or broken file starts empty and
-// logs once.
-func (d *Driver) loadSeen() {
-	if d.seenFile == "" {
-		return
-	}
-	data, err := os.ReadFile(d.seenFile)
-	if err != nil {
-		d.logWarningf("cannot read seen-session file %s: %v (starting empty)", d.seenFile, err)
-		return
-	}
-
-	var nested map[string]map[string][]string
-	if err := json.Unmarshal(data, &nested); err == nil {
-		for root, outputs := range nested {
-			rootSet := make(map[string]map[string]bool, len(outputs))
-			for outputDir, ids := range outputs {
-				if set := seenIDSet(ids); len(set) > 0 {
-					rootSet[outputDir] = set
-				}
-			}
-			if len(rootSet) > 0 {
-				d.seen[root] = rootSet
-			}
-		}
-		return
-	}
-
-	var legacy map[string][]string
-	if err := json.Unmarshal(data, &legacy); err != nil {
-		d.logWarningf("cannot parse seen-session file %s: %v (starting empty)", d.seenFile, err)
-		return
-	}
-	rootSet := make(map[string]map[string]bool, len(legacy))
-	for outputDir, ids := range legacy {
-		if set := seenIDSet(ids); len(set) > 0 {
-			rootSet[outputDir] = set
-		}
-	}
-	if len(rootSet) > 0 {
-		d.seen[d.store.root] = rootSet
-	}
-}
-
-// seenIDSet turns a persisted id list into a set.
-func seenIDSet(ids []string) map[string]bool {
-	set := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		if id != "" {
-			set[id] = true
-		}
-	}
-	return set
-}
-
-// saveSeen writes the seen set when it changed.
-func (d *Driver) saveSeen() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	if d.seenFile == "" || !d.seenDirty {
-		return
-	}
-
-	stored := make(map[string]map[string][]string, len(d.seen))
-	for root, outputs := range d.seen {
-		rootStored := make(map[string][]string, len(outputs))
-		for outputDir, set := range outputs {
-			ids := make([]string, 0, len(set))
-			for id := range set {
-				ids = append(ids, id)
-			}
-			sort.Strings(ids)
-			if len(ids) > 0 {
-				rootStored[outputDir] = ids
-			}
-		}
-		if len(rootStored) > 0 {
-			stored[root] = rootStored
-		}
-	}
-	data, err := json.MarshalIndent(stored, "", "  ")
-	if err != nil {
-		d.logWarningf("cannot encode seen-session file: %v", err)
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(d.seenFile), 0o755); err != nil {
-		d.logWarningf("cannot create seen-session directory: %v", err)
-		return
-	}
-	if err := os.WriteFile(d.seenFile, data, 0o644); err != nil {
-		d.logWarningf("cannot write seen-session file %s: %v", d.seenFile, err)
-		return
-	}
-	d.seenDirty = false
-}
-
-// recordSeen remembers that this output folder has a contrail for threadID.
-func (d *Driver) recordSeen(outputDir, threadID string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	rootSet := d.seen[d.store.root]
-	if rootSet == nil {
-		rootSet = make(map[string]map[string]bool)
-		d.seen[d.store.root] = rootSet
-	}
-	set := rootSet[outputDir]
-	if set == nil {
-		set = make(map[string]bool)
-		rootSet[outputDir] = set
-	}
-	if !set[threadID] {
-		set[threadID] = true
-		d.seenDirty = true
-	}
 }
 
 // presentThreadIDs returns the ids in the scan plus the ids encoded in
@@ -294,38 +170,7 @@ func (d *Driver) sweepSeen(outputDir string, onGone func(string, string)) {
 	if err != nil {
 		return
 	}
-
-	d.mu.Lock()
-	rootSet := d.seen[d.store.root]
-	set := rootSet[outputDir]
-	if len(set) == 0 {
-		d.mu.Unlock()
-		return
-	}
-	var gone []string
-	for id := range set {
-		if !present[id] {
-			gone = append(gone, id)
-		}
-	}
-	sort.Strings(gone)
-	for _, id := range gone {
-		delete(set, id)
-		d.seenDirty = true
-	}
-	if len(set) == 0 {
-		delete(rootSet, outputDir)
-	}
-	if len(rootSet) == 0 {
-		delete(d.seen, d.store.root)
-	}
-	d.mu.Unlock()
-
-	for _, id := range gone {
-		if onGone != nil {
-			onGone(id, outputDir)
-		}
-	}
+	d.seen.Sweep(d.store.root, outputDir, present, onGone)
 }
 
 // Activate registers a project's watch directory and starts the store
@@ -661,7 +506,7 @@ func (d *Driver) processOnce(sourceDir, outputDir string, callbacks agent.Proces
 		}
 
 		d.recordSignature(key, info.signature)
-		d.recordSeen(outputDir, info.id)
+		d.seen.Record(d.store.root, outputDir, info.id)
 		count++
 		if callbacks.OnFileProcessed != nil {
 			callbacks.OnFileProcessed(filepath.Base(outputPath), time.Since(start).Milliseconds())
@@ -669,7 +514,7 @@ func (d *Driver) processOnce(sourceDir, outputDir string, callbacks agent.Proces
 	}
 
 	d.sweepSeen(outputDir, callbacks.OnSessionGone)
-	d.saveSeen()
+	d.seen.Save()
 	return count, nil
 }
 

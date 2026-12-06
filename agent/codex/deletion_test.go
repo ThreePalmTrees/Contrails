@@ -287,7 +287,7 @@ func TestDriver_CompressedIDKeptWithoutResolve(t *testing.T) {
 	if walkHits != 1 {
 		t.Errorf("compressed entry walked %d times, want 1 (scan only, no Resolve)", walkHits)
 	}
-	if !driver.seen[root][outputDir][threadA] {
+	if !driver.seen.Has(root, outputDir, threadA) {
 		t.Errorf("seen set = %#v, want the compressed id kept", driver.seen)
 	}
 }
