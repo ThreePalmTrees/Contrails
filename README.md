@@ -15,7 +15,7 @@
 <i>Contrails, short for "condensation trails", are the trails left behind by aircrafts at high altitudes.</i>
 
 Contrails is an opensource app (macOS, Windows and Linux) that:
-1. Watches your coding agent sessions _(VS Code Copilot, Claude Code, Cursor, OpenCode, and Codex)_
+1. Watches your coding agent sessions _(VS Code Copilot, Copilot CLI, Claude Code, Cursor, OpenCode, and Codex)_
 2. Parses them into readable Markdown
 3. Saves them into your project repositories.
 
@@ -41,7 +41,10 @@ When working on a related feature in the future, you can reference relevant cont
 | **Claude Code** | Scans `~/.claude/projects/` for session files | Signal watcher on `~/contrails/hook-signals/` via Stop hook | JSONL transcript |
 | **Cursor** | Scans `workspaceStorage/` for per-workspace `state.vscdb` files | `fsnotify` on per-workspace storage + global `globalStorage/` directory (debounced 2 s) | SQLite — per-workspace `ItemTable` for composer list + global `cursorDiskKV` for `composerData:*` + `bubbleId:*` keys |
 | **OpenCode** | Scans `~/.local/share/opencode/opencode.db` for sessions grouped by working directory | `fsnotify` on the OpenCode data directory (`opencode.db` + WAL sidecars, debounced 2 s) | SQLite — `session` (or `session_v2` on 2.0.x) + `session_message` (message parts embedded in JSON) |
+| **Copilot CLI** | Scans `$COPILOT_HOME/session-state/` (default `~/.copilot`) for session folders holding `events.jsonl`, grouped by the working directory recorded in each `session.start` line | `fsnotify` on the Copilot home, `session-state/`, and the session folders whose log changed in the last two days (debounced 2 s), plus a one-minute store check | JSONL events — one `events.jsonl` per session folder, with a `workspace.yaml` beside it whose name is not read yet |
 | **Codex** | Scans `$CODEX_HOME/sessions/` (default `~/.codex`) for rollout files, grouped by the working directory recorded in each file | `fsnotify` on the Codex root, `sessions/`, and recent day folders (debounced 2 s), plus a one-minute store check | JSONL rollout — `session_meta`, `event_msg`, and `response_item` lines; archived files move to `archived_sessions/`, user titles live in `session_index.jsonl` |
+
+In the app, the VS Code extension and the CLI share one **GitHub Copilot** toggle; its tab has a **VS Code extension | Copilot CLI** switch, so a project can use either or both. Copilot CLI sources show a small **CLI** tag next to the Copilot logo.
 
 ## Installation
 
@@ -77,12 +80,12 @@ When working on a related feature in the future, you can reference relevant cont
 
 ## Features
 
-- **Auto-discovery** - Finds projects with agent chat sessions automatically. VS Code and Cursor workspaces are resolved via `workspace.json`; Claude Code projects are discovered from `~/.claude/projects/`; OpenCode projects are grouped from the working directory recorded in its database; Codex projects are grouped from the `cwd` recorded in each rollout file
+- **Auto-discovery** - Finds projects with agent chat sessions automatically. VS Code and Cursor workspaces are resolved via `workspace.json`; Claude Code projects are discovered from `~/.claude/projects/`; OpenCode projects are grouped from the working directory recorded in its database; Codex projects are grouped from the `cwd` recorded in each rollout file; Copilot CLI projects are grouped from the `cwd` in each session's `session.start` line
 - **Filesystem watching** - Uses `fsnotify` to detect new or modified VS Code chat sessions instantly
 - **Signal-based capture** - Claude Code sessions are captured via a Stop hook that writes signal files when a session ends
 - **Deleted session handling** - When a chat session file is deleted, the corresponding Markdown is flagged with a deletion banner rather than removed
 - **Smart parsing** - Preserves the order of text, thinking blocks, tool calls, and file edits exactly as they occurred during the conversation
-- **Multi-agent projects** - A single project can have VS Code Copilot, Claude Code, Cursor, OpenCode, and Codex sources simultaneously
+- **Multi-agent projects** - A single project can have VS Code Copilot, Copilot CLI, Claude Code, Cursor, OpenCode, and Codex sources simultaneously
 - **Markdown output** - Generates clean `.md` files
 - **Project management** - Track multiple workspaces, rename them, pause/resume watching
 - **Persistent state** - Projects list persists across restarts; selected project stored in localStorage
@@ -130,20 +133,33 @@ contrails/
 │   │   ├── types.go         # OpenCode v2 raw types (session row, message row, content parts)
 │   │   ├── schema.go        # Picks the session table: session or session_v2
 │   │   └── paths.go         # XDG data dir + opencode.db resolution
-│   └── codex/
+│   ├── seen/
+│   │   └── seen.go          # Shared seen-session set — load, record, sweep, save
+│   ├── codex/
+│   │   ├── driver.go        # AgentDriver impl — store watcher window, ProcessAll, seen-session deletion sweep
+│   │   ├── parser.go        # Codex JSONL rollout → ParsedSession (reverts, forks, subagents, titles)
+│   │   ├── scanner.go       # Browse cwd projects + cached session signatures
+│   │   ├── paths.go         # CODEX_HOME + rollout file name resolution
+│   │   ├── rollout.go       # Forward and backward rollout line readers
+│   │   ├── types.go         # Codex wire types for lines, session_meta, turn_context, event_msg
+│   │   ├── meta.go          # First-line session metadata (thread, cwd, fork, history mode)
+│   │   ├── index.go         # session_index.jsonl title reader
+│   │   ├── items.go         # item_completed → MessagePart mappers
+│   │   ├── turns.go         # Turn assembler from history records
+│   │   ├── history.go       # Paginated rollout lines → typed records
+│   │   ├── fallback.go      # Rejected-command and subagent-answer fallbacks
+│   │   └── subagents.go     # One-level child session nesting
+│   └── copilotcli/
 │       ├── driver.go        # AgentDriver impl — store watcher window, ProcessAll, seen-session deletion sweep
-│       ├── parser.go        # Codex JSONL rollout → ParsedSession (reverts, forks, subagents, titles)
+│       ├── parser.go        # Copilot CLI events.jsonl → ParsedSession (title, subagents, file edits)
 │       ├── scanner.go       # Browse cwd projects + cached session signatures
-│       ├── paths.go         # CODEX_HOME + rollout file name resolution
-│       ├── rollout.go       # Forward and backward rollout line readers
-│       ├── types.go         # Codex wire types for lines, session_meta, turn_context, event_msg
-│       ├── meta.go          # First-line session metadata (thread, cwd, fork, history mode)
-│       ├── index.go         # session_index.jsonl title reader
-│       ├── items.go         # item_completed → MessagePart mappers
-│       ├── turns.go         # Turn assembler from history records
-│       ├── history.go       # Paginated rollout lines → typed records
-│       ├── fallback.go      # Rejected-command and subagent-answer fallbacks
-│       └── subagents.go     # One-level child session nesting
+│       ├── paths.go         # COPILOT_HOME + session folder resolution
+│       ├── events.go        # Event line reader — no line limit, malformed lines skipped and counted
+│       ├── types.go         # Event envelope and per-event data types, decoded field by field
+│       ├── meta.go          # First-line session metadata + title from the first typed message
+│       ├── parts.go         # Event → MessagePart mappers
+│       ├── assemble.go      # Turn assembler from decoded events
+│       └── subagents.go     # Subagent buffers nested under their call
 └── frontend/
     └── src/
         ├── App.tsx              # Root component: sidebar + main layout
@@ -181,13 +197,15 @@ contrails/
 | `agent/opencode/` | OpenCode `AgentDriver` — watches the global OpenCode data directory (`opencode.db` + WAL sidecars) via fsnotify (2 s debounce), SQLite parser that reads `session` (or `session_v2`) + `session_message` (ordered by `seq`, full history with compaction markers, nested subagents), directory scanner, XDG/`OPENCODE_DB` path resolution |
 | `agent/codex/` | Codex `AgentDriver` — watches the store root, `sessions/`, and recent day folders via fsnotify (2 s debounce) with a one-minute store check, JSONL rollout parser (reverts, forks, nested subagents, titles), cwd project scanner with session signatures, persisted seen set for deleted sessions |
 
+| `agent/copilotcli/` | Copilot CLI `AgentDriver` — watches the Copilot home, `session-state/`, and recent session folders via fsnotify (2 s debounce) with a one-minute store check, JSONL event parser (first-message title, nested subagents, tool calls and results, file edits, compaction markers), cwd project scanner with session signatures, persisted seen set for deleted sessions |
+| `agent/seen/` | Shared seen-session set used by the Codex and Copilot CLI drivers — loads and saves the nested JSON file, records written session ids per output folder, and sweeps ids whose sessions are gone |
 ### Frontend (React + TypeScript)
 
 | File | Responsibility |
 |------|---------------|
 | `useProjects.ts` | Centralized state hook — loads projects, listens for watcher events, auto-processes on file changes, persists selection to localStorage |
 | `ProjectList.tsx` | Sidebar list with inline rename, status dots (green = watching), context menu (rename, pause, process, remove) |
-| `AddProjectDialog.tsx` | Agent-aware project setup — browse auto-detected VS Code, Claude Code, Cursor, OpenCode, and Codex workspaces, configure name + output dir |
+| `AddProjectDialog.tsx` | Agent-aware project setup — browse auto-detected VS Code, Copilot CLI, Claude Code, Cursor, OpenCode, and Codex sources, configure name + output dir. The two Copilot sources share one "GitHub Copilot" toggle with a VS Code extension / Copilot CLI switch |
 | `ProjectDetail.tsx` | Shows watch/output paths, status badge, manual process button |
 
 ## How It Works
@@ -208,6 +226,8 @@ contrails/
 4. **Output** — A Markdown file is written to the output directory (default: `{project}/contrails/`). The filename uses the session's `customTitle` when available, falling back to `{sessionId}.md` for untitled sessions. When a title changes, the old file is automatically cleaned up.
 
 5. **Healing** — At app startup and during "Process All Now", contrails scans for `.md` files that still use a session ID as their filename. If the source JSONL now has a `customTitle`, the file is re-processed and renamed automatically.
+
+CLI sessions that VS Code starts in its terminal live in the CLI store and show under the Copilot CLI source, not the extension.
 
 ### Claude Code
 
@@ -240,6 +260,16 @@ contrails/
 3. **Parse** — Each rollout is turned into turns from its `session_meta`, `event_msg` turn markers and completed items, with `response_item` lines supplying a rejected command's call and subagent answers that the item stream misses. Reverts join the thread's earlier files, forks name the parent title in the header, and subagent sessions are nested under the call that started them. The title comes from `session_index.jsonl`, then the first user message, then the created time. Reasoning text appears only when `model_reasoning_summary = "detailed"` is set in the Codex config (`~/.codex/config.toml`); even then Codex records a short heading per step, not the full internal trace.
 
    Compressed `.jsonl.zst` files are skipped when listing sessions, and older "legacy" rollout files are listed with an "Older Codex format, not supported yet" placeholder. Neither is parsed into a full contrail yet.
+
+### Copilot CLI
+
+1. **Add a project** — The CLI writes one folder per session under `$COPILOT_HOME/session-state/<session-id>/` (default `$COPILOT_HOME` is `~/.copilot`), holding `events.jsonl` and `workspace.yaml`. The app reads the `session.start` line of each log and groups sessions by the `cwd` recorded there, normalising symlinks like the other sources. A session folder without `events.jsonl` has no content and is skipped.
+
+2. **Watch** — `fsnotify` monitors the Copilot home, `session-state/`, and the session folders whose `events.jsonl` changed in the last two days, debounced by 2 seconds. It reacts to new session folders and to writes of `events.jsonl` or `workspace.yaml`, and ignores the store's other files, such as `session.db`, `checkpoints/` and `files/`. A one-minute check of every `events.jsonl` and `workspace.yaml` catches changes to older sessions and deletions.
+
+3. **Parse** — Each `events.jsonl` is a JSONL event log. The parser reads `session.start` for the session id, working directory and start time, then turns `user.message`, `assistant.message`, `assistant.reasoning`, the tool execution events, `abort`, `session.error` and `session.compaction_complete` into messages and parts. Tool results sit next to their calls, file edits follow them, and subagents are nested under the call that started them. Chunked assistant lines are kept as written and not joined; malformed lines are skipped and counted.
+
+   The title is the first message the user typed, falling back to the session's start time. Titles the user sets in the CLI (`workspace.yaml`) are not read yet. Thinking shows only what the CLI writes in plain text (`reasoningText`, reasoning-block summaries or `assistant.reasoning`); encrypted reasoning gives nothing. A deleted session is noticed by the one-minute store check, and its contrail is flagged with the deletion banner rather than removed.
 
 ## Development Prerequisites
 
@@ -348,7 +378,7 @@ Contributions are welcome! Here's how to get started:
 
 Found a bug? Please [open an issue](https://github.com/ThreePalmTrees/Contrails/issues/new) with the following details:
 
-- **Agent:** Which coding agent is affected (VS Code Copilot, Claude Code, Cursor, OpenCode, or Codex)
+- **Agent:** Which coding agent is affected (VS Code Copilot, Copilot CLI, Claude Code, Cursor, OpenCode, or Codex)
 - **Contrails version:** Shown in the About dialog (`Contrails` → `About Contrails`)
 - **Steps to reproduce:** A clear, numbered list of actions that trigger the issue
 - **Expected behavior:** What you expected to happen
