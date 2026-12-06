@@ -28,4 +28,4 @@ pre-commit:
 pre-push:
   jobs:
     - name: release-builds
-      run: scripts/check-builds.sh
+      run: bash scripts/check-builds.sh
