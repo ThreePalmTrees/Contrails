@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Project } from "../types";
 import { AGENTS, getAgentWatchDir } from "../agents";
+import { AgentLogo } from "./AgentLogo";
 
 interface Props {
   projects: Project[];
@@ -188,7 +189,7 @@ export function ProjectList({
               </div>
               <div style={{ display: 'flex', gap: '4px' }}>
                 {projectAgents.map((agent) => (
-                  <img key={agent.type} className={agent.logoClass ?? undefined} style={agent.badgeLogo} src={agent.logo} alt={agent.label} />
+                  <AgentLogo key={agent.type} agent={agent} style={agent.badgeLogo} />
                 ))}
               </div>
             </div>

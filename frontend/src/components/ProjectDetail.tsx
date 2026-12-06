@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { FolderOpen, Eye, EyeOff, MapPin, Play, Loader2, Layers, CheckCircle2, ChevronLeft, Pencil, Trash2, ExternalLink, ChevronDown, ChevronRight, Search, MoreHorizontal, Tag, X, Plus, Check, ArrowDownCircle } from "lucide-react";
 import { OpenDirectoryWith, GetDirectoryOpener } from "../../wailsjs/go/main/App";
 import { DirectoryOpenerDialog } from "./DirectoryOpenerDialog";
+import { AgentLogo } from "./AgentLogo";
 import { Project, ProcessingProgress, ChatFileInfo, Category } from "../types";
 import { AGENTS, AgentType, getAgentWatchDir, VSCODE_AGENT } from "../agents";
 import { PreviewChatFile, ProcessSingleFile, ReadExistingContrail, IgnoreChat, UnignoreChat, CreateCategory, RenameCategory, DeleteCategory, AssignCategory, UnassignCategory } from "../../wailsjs/go/main/App";
@@ -658,7 +659,7 @@ export function ProjectDetail({ project, onToggle, onProcess, onEdit, onUpdatePr
                 <div className="detail-card-content" style={{ flex: 1 }}>
                   <span className="detail-card-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     Watching Directory
-                    <img src={agent.logo} alt={agent.label} className={agent.logoClass ?? undefined} style={agent.cardLogo} title={agent.label} />
+                    <AgentLogo agent={agent} style={agent.cardLogo} />
                   </span>
                   <span className="detail-card-value mono">{watchDir}</span>
                 </div>
@@ -1084,7 +1085,7 @@ function ChatFileRow({ file, onShowDetails, onProcessed, outputDir, onIgnore, on
           : null}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', marginLeft: '2px', marginRight: '6px' }} title={fileAgent?.label ?? ''}>
-        {fileAgent && <img src={fileAgent.logo} alt={fileAgent.label} className={fileAgent.logoClass ?? undefined} style={fileAgent.rowLogo} />}
+        {fileAgent && <AgentLogo agent={fileAgent} style={fileAgent.rowLogo} />}
       </div>
       <span className="chat-file-name chat-file-name-clickable" title={file.filePath} onClick={onShowDetails}>{getFileDisplayName(file)}</span>
 

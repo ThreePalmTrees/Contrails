@@ -10,10 +10,9 @@ import {
   GetWorkspaceStoragePath,
 } from "../../wailsjs/go/main/App";
 import { claudecode } from "../../wailsjs/go/models";
-import { AGENTS, AgentType, CLAUDECODE_AGENT, SCANNED_AGENTS, ScannedAgent, ScannedDirectory, VSCODE_AGENT, defaultEditTab, getAgentWatchDir } from "../agents";
+import { AGENT_GROUPS, AGENTS, AgentType, CLAUDECODE_AGENT, SCANNED_AGENTS, ScannedAgent, ScannedDirectory, TOGGLES, VSCODE_AGENT, defaultEditTab, getAgentWatchDir, tabFor } from "../agents";
+import { AgentLogo } from "./AgentLogo";
 import { ScannedDirectoryTab, shortenPath } from "./ScannedDirectoryTab";
-
-type AgentTab = AgentType;
 
 interface Props {
   onAdd: (project: Project) => void;
@@ -36,7 +35,9 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
   const [step, setStep] = useState<"sources" | "configure">(editTargetTab === "output" ? "configure" : "sources");
 
   // Agent source selection
-  const [activeTab, setActiveTab] = useState<AgentTab | null>(null);
+  const [activeTab, setActiveTab] = useState<string | null>(null);
+  // The source a group toggle is showing, per group id.
+  const [groupMember, setGroupMember] = useState<Record<string, AgentType>>({});
 
   // VS Code state
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
@@ -125,12 +126,12 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
       if (editTargetTab === "output") {
         // Just configure step
       } else if (editTargetTab) {
-        handleTabClick(editTargetTab);
+        openTabFor(editTargetTab);
       } else {
         const defaultTab = defaultEditTab(
           AGENTS.filter((agent) => getAgentWatchDir(existingProject, agent.type)).map((agent) => agent.type)
         );
-        if (defaultTab) handleTabClick(defaultTab);
+        if (defaultTab) openTabFor(defaultTab);
       }
     }
   }, [existingProject, editTargetTab]);
@@ -176,16 +177,39 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
     }
   };
 
-  const handleTabClick = (tab: AgentTab) => {
-    setActiveTab(tab);
-    if (tab === VSCODE_AGENT.type) {
+  const loadAgent = (type: AgentType) => {
+    if (type === VSCODE_AGENT.type) {
       loadVSCodeWorkspaces();
-    } else if (tab === CLAUDECODE_AGENT.type) {
+    } else if (type === CLAUDECODE_AGENT.type) {
       loadClaudeProjects();
     } else {
-      const agent = SCANNED_AGENTS.find((a) => a.type === tab);
+      const agent = SCANNED_AGENTS.find((a) => a.type === type);
       if (agent) loadScannedProjects(agent);
     }
+  };
+
+  // handleToggleClick opens one toggle row entry and loads what it shows.
+  const handleToggleClick = (toggleId: string) => {
+    setActiveTab(toggleId);
+    loadAgent(activeMember(toggleId));
+  };
+
+  // switchMember moves a group toggle to another member and loads its list.
+  const switchMember = (toggleId: string, member: AgentType) => {
+    setGroupMember((prev) => ({ ...prev, [toggleId]: member }));
+    loadAgent(member);
+  };
+
+  // openTabFor opens the toggle a source lives under, on that source's side
+  // of a group switch.
+  const openTabFor = (sourceType: AgentType) => {
+    const target = tabFor(sourceType);
+    const member = target.member;
+    if (member) {
+      setGroupMember((prev) => ({ ...prev, [target.toggleId]: member }));
+    }
+    setActiveTab(target.toggleId);
+    loadAgent(sourceType);
   };
 
   // Filtered VS Code workspaces
@@ -268,6 +292,22 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
     updateScanned(agent.type, { selected: project });
     prefillName(agent.type, project.displayName, project.directory);
   };
+
+  // activeMember is the source a toggle is showing: the member the user
+  // switched to, else a member with a selection, else the group's first.
+  const activeMember = (toggleId: string): AgentType => {
+    const group = AGENT_GROUPS.find((candidate) => candidate.id === toggleId);
+    if (!group) return toggleId as AgentType;
+    const members = AGENTS.filter((agent) => agent.group === group.id).map((agent) => agent.type);
+    const stored = groupMember[toggleId];
+    if (stored && members.includes(stored)) return stored;
+    return members.find((member) => selectionFor(member) !== null) ?? members[0];
+  };
+
+  const toggleSelected = (members: AgentType[]) => members.some((member) => selectionFor(member) !== null);
+
+  const activeToggle = activeTab === null ? undefined : TOGGLES.find((toggle) => toggle.id === activeTab);
+  const visibleMember = activeToggle ? activeMember(activeToggle.id) : null;
 
   const hasAnySelection = AGENTS.some((agent) => selectionFor(agent.type) !== null);
 
@@ -379,17 +419,17 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
 
             {/* Agent source toggle buttons */}
             <div className="source-toggles">
-              {AGENTS.map((agent) => {
-                const isSelected = selectionFor(agent.type) !== null;
+              {TOGGLES.map((toggle) => {
+                const isSelected = toggleSelected(toggle.members);
                 return (
                   <button
-                    key={agent.type}
-                    className={`source-toggle ${activeTab === agent.type ? "source-toggle-active" : ""} ${isSelected ? "source-toggle-selected" : ""}`}
-                    onClick={() => handleTabClick(agent.type)}
+                    key={toggle.id}
+                    className={`source-toggle ${activeTab === toggle.id ? "source-toggle-active" : ""} ${isSelected ? "source-toggle-selected" : ""}`}
+                    onClick={() => handleToggleClick(toggle.id)}
                   >
                     {isSelected && <Check size={14} className="source-toggle-check" />}
-                    <img src={agent.logo} alt={agent.toggleAlt ?? agent.label} style={agent.toggleLogo} className={`source-toggle-icon${agent.logoClass ? ` ${agent.logoClass}` : ""}`} />
-                    <span className="source-toggle-label">{agent.label}</span>
+                    <img src={toggle.logo} alt={toggle.toggleAlt ?? toggle.label} style={toggle.toggleLogo} className={`source-toggle-icon${toggle.logoClass ? ` ${toggle.logoClass}` : ""}`} />
+                    <span className="source-toggle-label">{toggle.label}</span>
                   </button>
                 );
               })}
@@ -411,8 +451,28 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
               </div>
             )}
 
+            {/* Switch between the members of a grouped source */}
+            {activeToggle && activeToggle.members.length > 1 && (
+              <div className="source-switch" role="group" aria-label={activeToggle.label}>
+                {activeToggle.members.map((member) => {
+                  const agent = AGENTS.find((candidate) => candidate.type === member);
+                  const isActive = visibleMember === member;
+                  return (
+                    <button
+                      key={member}
+                      className={`source-switch-option ${isActive ? "source-switch-option-active" : ""}`}
+                      aria-pressed={isActive}
+                      onClick={() => switchMember(activeToggle.id, member)}
+                    >
+                      {agent?.switchLabel ?? agent?.label ?? member}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {/* VSCode workspace list */}
-            {activeTab === "vscode" && (
+            {visibleMember === VSCODE_AGENT.type && (
               <>
                 <div className="search-box">
                   <Search size={14} />
@@ -517,7 +577,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
             )}
 
             {/* Claude Code project list */}
-            {activeTab === "claudecode" && (
+            {visibleMember === CLAUDECODE_AGENT.type && (
               <>
                 <div className="search-box">
                   <Search size={14} />
@@ -611,7 +671,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
 
             {/* Scanned-directory agent lists */}
             {SCANNED_AGENTS.map((agent) => {
-              if (activeTab !== agent.type) return null;
+              if (visibleMember !== agent.type) return null;
               const state = scannedState(agent.type);
               return (
                 <ScannedDirectoryTab
@@ -684,7 +744,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
                 if (!selection) return null;
                 return (
                   <div key={agent.type} className="source-summary-item">
-                    <img src={agent.logo} alt={agent.label} title={agent.label} className={agent.logoClass ?? undefined} style={agent.summaryLogo} />
+                    <AgentLogo agent={agent} style={agent.summaryLogo} />
                     <span className="mono source-summary-path">{shortenPath(selection.watchDir)}</span>
                   </div>
                 );

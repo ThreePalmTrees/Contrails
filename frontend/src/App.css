@@ -1128,6 +1128,52 @@ input.settings-opener-input:not([type="radio"]):not([type="checkbox"]):focus {
   margin-bottom: 2px;
 }
 
+/* An agent logo with its optional source tag (e.g. "CLI") */
+.agent-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.agent-logo-tag {
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  padding: 2px 4px;
+  border-radius: 3px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
+/* Switch between the sources of one group */
+.source-switch {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-base);
+}
+.source-switch-option {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 12px;
+  border-radius: calc(var(--radius-sm) - 2px);
+  cursor: pointer;
+}
+.source-switch-option:hover {
+  color: var(--text-primary);
+}
+.source-switch-option-active {
+  background: var(--accent-muted);
+  color: var(--text-primary);
+}
+
 /* Source selections summary */
 .source-selections {
   display: flex;
