@@ -2,7 +2,7 @@
 
 Build configuration, per-platform Taskfiles and assets for Wails v3.
 
-The structure is:
+The structure is (build output goes to `bin/` at the repository root):
 
 - `config.yml` — product name, identifier, version, description and dev-mode settings
 - `appicon.png` — source image for the application icon
@@ -10,7 +10,6 @@ The structure is:
 - `darwin/` — macOS `Info.plist`, `Info.dev.plist`, `icons.icns` and Taskfile
 - `windows/` — Windows icon, `info.json`, manifest, NSIS installer files and Taskfile
 - `linux/` — desktop entry, AppImage and nfpm packaging files and Taskfile
-- `bin/` — build output (generated)
 
 ## Regenerating assets
 
@@ -21,7 +20,7 @@ wails3 task common:generate:icons
 wails3 task common:update:build-assets
 ```
 
-`generate:icons` rewrites `darwin/icons.icns` and `windows/icon.ico` from `appicon.png`. `update:build-assets` rewrites the macOS plists and the Windows resources from `config.yml`. Both commands rewrite tracked files, so commit the result.
+`generate:icons` rewrites `darwin/icons.icns` and `windows/icon.ico` from `appicon.png`. `update:build-assets` rewrites the macOS plists and the Windows resources from `config.yml`. Both commands rewrite tracked files, so commit the result. `update:build-assets` also creates a `build/ios/` folder; delete it, Contrails is desktop-only.
 
 ## Building
 

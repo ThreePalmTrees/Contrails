@@ -270,7 +270,7 @@ CLI sessions that VS Code starts in its terminal live in the CLI store and show 
 ## Development Prerequisites
 
 - **Go** ≥ 1.26
-- **Node.js** ≥ 18 with **yarn**
+- **Node.js** ≥ 20.19 (required by Vite 8) with **yarn**
 - **Wails v3 CLI** - `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
 - **Lefthook** - `go install github.com/evilmartians/lefthook@latest`
 
