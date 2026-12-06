@@ -1,0 +1,5 @@
+{"type":"session.start","data":{"sessionId":"session-chunked-0001","startTime":"2026-01-09T09:00:00.000Z","copilotVersion":"0.0.0-test","version":1,"context":{"cwd":"/Users/user/project","gitRoot":"/Users/user/project","branch":"main"}},"id":"evt-0201","parentId":null,"timestamp":"2026-01-09T09:00:00.000Z"}
+{"type":"user.message","data":{"content":"Explain the change","messageId":"msg-user-0201"},"id":"evt-0202","parentId":"evt-0201","timestamp":"2026-01-09T09:00:02.000Z"}
+{"type":"assistant.message","data":{"messageId":"msg-assistant-0201","content":"First chunk","model":"test-model","apiCallId":"api-chunk","reasoningText":"First thought","chunkIndex":0,"chunkCount":2},"id":"evt-0203","parentId":"evt-0202","timestamp":"2026-01-09T09:00:04.000Z"}
+{"type":"assistant.message","data":{"messageId":"msg-assistant-0202","content":"Second chunk","model":"test-model","apiCallId":"api-chunk","reasoningText":"Second thought","chunkIndex":1,"chunkCount":2},"id":"evt-0204","parentId":"evt-0203","timestamp":"2026-01-09T09:00:05.000Z"}
+{"type":"assistant.turn_end","data":{"turnId":"turn-0201"},"id":"evt-0205","parentId":"evt-0204","timestamp":"2026-01-09T09:00:06.000Z"}

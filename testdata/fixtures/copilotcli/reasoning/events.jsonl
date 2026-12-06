@@ -1,0 +1,5 @@
+{"type":"session.start","data":{"sessionId":"session-reasoning-0001","startTime":"2026-01-10T14:00:00.000Z","copilotVersion":"0.0.0-test","version":1,"context":{"cwd":"/Users/user/project","gitRoot":"/Users/user/project","branch":"main"}},"id":"evt-0301","parentId":null,"timestamp":"2026-01-10T14:00:00.000Z"}
+{"type":"user.message","data":{"content":"Why is the build slow?","messageId":"msg-user-0301"},"id":"evt-0302","parentId":"evt-0301","timestamp":"2026-01-10T14:00:02.000Z"}
+{"type":"assistant.message","data":{"messageId":"msg-assistant-0301","content":"Because the cache is cold.","model":"test-model","apiCallId":"api-reasoning","reasoningText":"Short summary thought"},"id":"evt-0303","parentId":"evt-0302","timestamp":"2026-01-10T14:00:04.000Z"}
+{"type":"assistant.reasoning","data":{"content":"The full chain of thought","apiCallId":"api-reasoning"},"id":"evt-0304","parentId":"evt-0303","timestamp":"2026-01-10T14:00:04.500Z"}
+{"type":"assistant.turn_end","data":{"turnId":"turn-0301"},"id":"evt-0305","parentId":"evt-0304","timestamp":"2026-01-10T14:00:06.000Z"}

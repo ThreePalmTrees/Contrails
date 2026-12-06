@@ -1,0 +1,6 @@
+{"type":"session.start","data":{"sessionId":"session-rewound-0001","startTime":"2026-01-11T08:00:00.000Z","copilotVersion":"0.0.0-test","version":1,"context":{"cwd":"/Users/user/project","gitRoot":"/Users/user/project","branch":"main"}},"id":"evt-0401","parentId":null,"timestamp":"2026-01-11T08:00:00.000Z"}
+{"type":"user.message","data":{"content":"Start the task","messageId":"msg-user-0401"},"id":"evt-0402","parentId":"evt-0401","timestamp":"2026-01-11T08:00:02.000Z"}
+{"type":"assistant.message","data":{"messageId":"msg-assistant-0401","content":"Working on it","model":"test-model","apiCallId":"api-rewound-1"},"id":"evt-0403","parentId":"evt-0402","timestamp":"2026-01-11T08:00:04.000Z"}
+{"type":"session.truncation","data":{"tokenLimit":128000,"preTruncationTokensInMessages":900,"preTruncationMessagesLength":6,"postTruncationTokensInMessages":300,"postTruncationMessagesLength":2},"id":"evt-0404","parentId":"evt-0403","timestamp":"2026-01-11T08:01:00.000Z"}
+{"type":"user.message","data":{"content":"Continue after the rewind","messageId":"msg-user-0402"},"id":"evt-0405","parentId":"evt-0404","timestamp":"2026-01-11T08:01:02.000Z"}
+{"type":"assistant.message","data":{"messageId":"msg-assistant-0402","content":"Continuing","model":"test-model","apiCallId":"api-rewound-2"},"id":"evt-0406","parentId":"evt-0405","timestamp":"2026-01-11T08:01:04.000Z"}

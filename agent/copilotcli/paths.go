@@ -44,12 +44,17 @@ func (s Store) sessionsDir() string {
 	return filepath.Join(s.root, sessionStateSubdir)
 }
 
+// sessionDir returns the folder holding one session's files.
+func (s Store) sessionDir(sessionID string) string {
+	return filepath.Join(s.sessionsDir(), sessionID)
+}
+
 // eventsFile returns the event log of one session.
 func (s Store) eventsFile(sessionID string) string {
-	return filepath.Join(s.sessionsDir(), sessionID, eventsFileName)
+	return filepath.Join(s.sessionDir(sessionID), eventsFileName)
 }
 
 // workspaceFile returns the workspace metadata of one session.
 func (s Store) workspaceFile(sessionID string) string {
-	return filepath.Join(s.sessionsDir(), sessionID, workspaceFileName)
+	return filepath.Join(s.sessionDir(sessionID), workspaceFileName)
 }

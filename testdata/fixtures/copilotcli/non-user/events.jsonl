@@ -1,0 +1,4 @@
+{"type":"session.start","data":{"sessionId":"session-nonuser-0001","startTime":"2026-01-12T10:00:00.000Z","copilotVersion":"0.0.0-test","version":1,"context":{"cwd":"/Users/user/project","gitRoot":"/Users/user/project","branch":"main"}},"id":"evt-0501","parentId":null,"timestamp":"2026-01-12T10:00:00.000Z"}
+{"type":"user.message","data":{"content":"Background skill prompt","messageId":"msg-skill-0501","source":"skill-abc"},"id":"evt-0502","parentId":"evt-0501","timestamp":"2026-01-12T10:00:01.000Z"}
+{"type":"user.message","data":{"content":"What does this function do?","messageId":"msg-user-0501"},"id":"evt-0503","parentId":"evt-0502","timestamp":"2026-01-12T10:00:02.000Z"}
+{"type":"assistant.message","data":{"messageId":"msg-assistant-0501","content":"It reads the file.","model":"test-model","apiCallId":"api-nonuser"},"id":"evt-0504","parentId":"evt-0503","timestamp":"2026-01-12T10:00:04.000Z"}
