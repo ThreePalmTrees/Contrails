@@ -292,11 +292,19 @@ type toolCompleteData struct {
 	Success    bool
 	Result     toolResult
 	Error      toolError
+	FileEdits  []fileEdit
 }
 
 // toolResult is the tool result of a completed call.
 type toolResult struct {
-	Content string
+	Content         string
+	DetailedContent string
+}
+
+// fileEdit is one file a completed tool changed.
+type fileEdit struct {
+	Path string
+	Kind string
 }
 
 // toolError is a tool failure. The CLI writes an object with a message; a
@@ -321,8 +329,16 @@ func (d *toolCompleteData) UnmarshalJSON(raw []byte) error {
 	fields := objectFields(raw)
 	d.ToolCallID = fields.string("toolCallId")
 	d.Success = fields.boolean("success")
-	d.Result.Content = fields.object("result").string("content")
+	result := fields.object("result")
+	d.Result.Content = result.string("content")
+	d.Result.DetailedContent = result.string("detailedContent")
 	_ = json.Unmarshal(fields["error"], &d.Error)
+	for _, edit := range fields.objects("fileEdits") {
+		d.FileEdits = append(d.FileEdits, fileEdit{
+			Path: edit.string("path"),
+			Kind: edit.string("kind"),
+		})
+	}
 	return nil
 }
 
@@ -364,5 +380,30 @@ type sessionErrorData struct {
 // UnmarshalJSON decodes the payload field by field.
 func (d *sessionErrorData) UnmarshalJSON(raw []byte) error {
 	d.Message = objectFields(raw).string("message")
+	return nil
+}
+
+// turnStartData is the assistant.turn_start payload.
+type turnStartData struct {
+	ParentToolCallID string
+}
+
+// UnmarshalJSON decodes the payload field by field.
+func (d *turnStartData) UnmarshalJSON(raw []byte) error {
+	d.ParentToolCallID = objectFields(raw).string("parentToolCallId")
+	return nil
+}
+
+// compactionData is the session.compaction_complete payload.
+type compactionData struct {
+	Success        bool
+	SummaryContent string
+}
+
+// UnmarshalJSON decodes the payload field by field.
+func (d *compactionData) UnmarshalJSON(raw []byte) error {
+	fields := objectFields(raw)
+	d.Success = fields.boolean("success")
+	d.SummaryContent = fields.string("summaryContent")
 	return nil
 }
