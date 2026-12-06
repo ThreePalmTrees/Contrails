@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // stubDialogOpener is a test double that returns a fixed path.
@@ -20,7 +18,7 @@ type stubDialogOpener struct {
 	err    error
 }
 
-func (s *stubDialogOpener) OpenDirectoryDialog(_ wailsRuntime.OpenDialogOptions) (string, error) {
+func (s *stubDialogOpener) OpenDirectoryDialog(_ DirectoryDialogOptions) (string, error) {
 	return s.result, s.err
 }
 

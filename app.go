@@ -21,12 +21,10 @@ import (
 	"contrails/agent/vscode"
 
 	"github.com/google/uuid"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // App struct
 type App struct {
-	ctx            context.Context
 	watcher        *Watcher
 	signalWatcher  *claudecode.SignalWatcher
 	hookEnforcer   *claudecode.HookEnforcer
@@ -95,15 +93,20 @@ func (app *App) seenFilePath(name string) (string, error) {
 	return filepath.Join(filepath.Dir(projectsPath), name), nil
 }
 
-// startup is called when the app starts
+// startup is called when the app starts. It wires the production Wails
+// implementations and hands control to start.
 func (app *App) startup(ctx context.Context) {
-	app.ctx = ctx
-
 	// Wire production Wails implementations
 	app.logger = &WailsLogger{ctx: ctx}
 	app.emitter = &WailsEventEmitter{ctx: ctx}
 	app.dialogOpener = &WailsDialogOpener{ctx: ctx}
 
+	app.start(ctx)
+}
+
+// start runs the application after the logger, emitter and dialog opener
+// are wired.
+func (app *App) start(ctx context.Context) {
 	app.registerStoreDrivers()
 
 	// Style: Descriptive Naming (go-style-guide.md)
@@ -189,7 +192,7 @@ func (app *App) startup(ctx context.Context) {
 			count, err := app.ProcessModifiedSince(project.ID, watchDir, project.OutputDir)
 			if err != nil {
 				logWarningf(app.logger, "Startup scan error for %s: %v", project.Name, err)
-				app.emitter.Emit("app:error", AppError{
+				emitAppError(app.emitter, AppError{
 					ProjectID:   project.ID,
 					ProjectName: project.Name,
 					Message:     fmt.Sprintf("Startup scan failed: %v", err),
@@ -211,13 +214,18 @@ func (app *App) startup(ctx context.Context) {
 		defer app.waitGroup.Done()
 		time.Sleep(3 * time.Second) // Delay so startup isn't slowed
 		if info, _ := CheckForUpdate(); info != nil {
-			app.emitter.Emit("update:available", info)
+			emitUpdateAvailable(app.emitter, info)
 		}
 	}()
 }
 
-// shutdown is called when the app is closing
+// shutdown is called when the app is closing.
 func (app *App) shutdown(ctx context.Context) {
+	app.stop()
+}
+
+// stop waits for background work and shuts down the watchers.
+func (app *App) stop() {
 	// Guidelines: Don't fire-and-forget goroutines — wait for background work (go-style-guide.md)
 	app.waitGroup.Wait()
 	if app.watcher != nil {
@@ -298,7 +306,7 @@ func (app *App) IsChatIgnored(projectID, filePath string) bool {
 // EmitWatcherEvent notifies the frontend that a contrail file was
 // created, modified, or removed.
 func (app *App) EmitWatcherEvent(projectID, fileName, eventType string) {
-	app.emitter.Emit("watcher:event", WatcherEvent{
+	emitWatcherEvent(app.emitter, WatcherEvent{
 		ProjectID: projectID,
 		FileName:  fileName,
 		EventType: eventType,
@@ -307,7 +315,7 @@ func (app *App) EmitWatcherEvent(projectID, fileName, eventType string) {
 
 // EmitFileProcessed notifies the frontend that a source file was processed.
 func (app *App) EmitFileProcessed(projectID, fileName string) {
-	app.emitter.Emit("file:processed", FileProcessedEvent{
+	emitFileProcessed(app.emitter, FileProcessedEvent{
 		ProjectID: projectID,
 		FileName:  fileName,
 	})
@@ -550,7 +558,7 @@ func (app *App) RemoveProject(projectID string) error {
 
 // SelectChatSessionsDir opens a native directory picker
 func (app *App) SelectChatSessionsDir() (string, error) {
-	result, err := app.dialogOpener.OpenDirectoryDialog(wailsRuntime.OpenDialogOptions{
+	result, err := app.dialogOpener.OpenDirectoryDialog(DirectoryDialogOptions{
 		Title:            "Select chatSessions directory",
 		DefaultDirectory: vscodeWorkspaceStorageDir(),
 	})
@@ -562,7 +570,7 @@ func (app *App) SelectChatSessionsDir() (string, error) {
 
 // SelectOutputDir opens a native directory picker for output
 func (app *App) SelectOutputDir() (string, error) {
-	result, err := app.dialogOpener.OpenDirectoryDialog(wailsRuntime.OpenDialogOptions{
+	result, err := app.dialogOpener.OpenDirectoryDialog(DirectoryDialogOptions{
 		Title: "Select output directory",
 	})
 	if err != nil {
@@ -643,14 +651,14 @@ func (app *App) BrowseWorkspaceStorages() ([]map[string]string, error) {
 func (app *App) makeProcessCallbacks(projectID string) agent.ProcessCallbacks {
 	return agent.ProcessCallbacks{
 		OnProgress: func(current, total int) {
-			app.emitter.Emit("processing:progress", ProcessingProgress{
+			emitProcessingProgress(app.emitter, ProcessingProgress{
 				ProjectID: projectID,
 				Current:   current,
 				Total:     total,
 			})
 		},
 		OnFileProcessed: func(outputFileName string, durationMs int64) {
-			app.emitter.Emit("file:processed", FileProcessedEvent{
+			emitFileProcessed(app.emitter, FileProcessedEvent{
 				ProjectID: projectID,
 				FileName:  outputFileName,
 			})
@@ -1006,7 +1014,7 @@ func (app *App) ProcessFileIfNeeded(projectID, filePath, outputDir string) (stri
 
 	// Emit file-processed event for badge tracking (only if something was actually written)
 	if result != "" {
-		app.emitter.Emit("file:processed", FileProcessedEvent{
+		emitFileProcessed(app.emitter, FileProcessedEvent{
 			ProjectID: projectID,
 			FileName:  filepath.Base(filePath),
 		})
@@ -1754,7 +1762,7 @@ func (app *App) ProcessModifiedSince(projectID, watchDir, outputDir string) (int
 	count := 0
 	for i, file := range pending {
 		// Emit progress
-		app.emitter.Emit("processing:progress", ProcessingProgress{
+		emitProcessingProgress(app.emitter, ProcessingProgress{
 			ProjectID: projectID,
 			Current:   i + 1,
 			Total:     total,
@@ -1774,7 +1782,7 @@ func (app *App) ProcessModifiedSince(projectID, watchDir, outputDir string) (int
 		count++
 
 		// Emit file-processed event for badge tracking
-		app.emitter.Emit("file:processed", FileProcessedEvent{
+		emitFileProcessed(app.emitter, FileProcessedEvent{
 			ProjectID: projectID,
 			FileName:  file.name,
 		})
@@ -1843,7 +1851,9 @@ func (app *App) OnSourceChanged(sourceType string) {
 			defer app.waitGroup.Done()
 			// Notify the frontend so it can refresh the chat file list even
 			// when no new files are written (e.g. new empty chat, mid-stream).
-			app.emitter.Emit(sourceType+":changed", map[string]string{"projectId": p.ID})
+			if err := emitSourceChanged(app.emitter, AgentSourceType(sourceType), SourceChangedEvent{ProjectID: p.ID}); err != nil {
+				logWarningf(app.logger, "%s change handler: %v", sourceType, err)
+			}
 
 			watchDir := effectiveWatchDir(source, p)
 			if watchDir == "" {

@@ -18,10 +18,16 @@ type EventEmitter interface {
 	Emit(eventName string, data ...interface{})
 }
 
+// DirectoryDialogOptions describes a directory picker dialog.
+type DirectoryDialogOptions struct {
+	Title            string
+	DefaultDirectory string
+}
+
 // DialogOpener abstracts native OS dialogs (directory pickers, etc.)
 // so that dialog-dependent methods can be tested or stubbed.
 type DialogOpener interface {
-	OpenDirectoryDialog(options wailsRuntime.OpenDialogOptions) (string, error)
+	OpenDirectoryDialog(options DirectoryDialogOptions) (string, error)
 }
 
 // --- Production implementations (backed by Wails runtime) ---
@@ -56,8 +62,11 @@ type WailsDialogOpener struct {
 	ctx context.Context
 }
 
-func (d *WailsDialogOpener) OpenDirectoryDialog(options wailsRuntime.OpenDialogOptions) (string, error) {
-	return wailsRuntime.OpenDirectoryDialog(d.ctx, options)
+func (d *WailsDialogOpener) OpenDirectoryDialog(options DirectoryDialogOptions) (string, error) {
+	return wailsRuntime.OpenDirectoryDialog(d.ctx, wailsRuntime.OpenDialogOptions{
+		Title:            options.Title,
+		DefaultDirectory: options.DefaultDirectory,
+	})
 }
 
 // --- No-op implementations (for tests and headless usage) ---
