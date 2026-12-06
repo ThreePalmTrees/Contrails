@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"contrails/agent"
 )
 
 // insertScanSession inserts a session_v2 row with an explicit directory and
@@ -143,7 +145,7 @@ func TestBrowseProjects_SymlinkNormalisation(t *testing.T) {
 		t.Fatalf("browseProjects: %v", err)
 	}
 
-	normalized := normalizeDirectory(real)
+	normalized := agent.NormalizeDirectory(real)
 	project, ok := findProject(projects, normalized)
 	if !ok {
 		t.Fatalf("normalised project %q not found: %+v", normalized, projects)

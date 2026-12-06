@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+
+	"contrails/agent"
 )
 
 // ScannedProject represents one working directory that has OpenCode sessions.
@@ -69,7 +71,7 @@ func browseProjects(db *sql.DB) ([]ScannedProject, error) {
 	// (e.g. /tmp and /private/tmp on macOS) are one project.
 	merged := make(map[string]*ScannedProject)
 	for _, summary := range summaries {
-		directory := normalizeDirectory(summary.directory)
+		directory := agent.NormalizeDirectory(summary.directory)
 		if existing, ok := merged[directory]; ok {
 			existing.SessionCount++
 			if summary.activity > existing.LastActivityAt {
@@ -125,10 +127,10 @@ func listSessions(db *sql.DB, directory string) ([]SessionInfo, error) {
 	// SQLite cannot normalise symlinks, so the directory filter runs in Go.
 	// The database holds only the live sessions (tens to hundreds of rows),
 	// so the full scan is cheap.
-	target := normalizeDirectory(directory)
+	target := agent.NormalizeDirectory(directory)
 	var results []SessionInfo
 	for _, summary := range summaries {
-		if normalizeDirectory(summary.directory) != target {
+		if agent.NormalizeDirectory(summary.directory) != target {
 			continue
 		}
 		results = append(results, SessionInfo{
@@ -194,18 +196,4 @@ func fetchSessionSummaries(db *sql.DB) ([]sessionSummary, error) {
 		return nil, fmt.Errorf("iterating sessions: %w", err)
 	}
 	return summaries, nil
-}
-
-// normalizeDirectory resolves symlinks so two spellings of one directory
-// group together. Paths that no longer exist (a deleted project) fall back
-// to their cleaned form.
-func normalizeDirectory(directory string) string {
-	if directory == "" {
-		return ""
-	}
-	resolved, err := filepath.EvalSymlinks(directory)
-	if err != nil {
-		return filepath.Clean(directory)
-	}
-	return resolved
 }

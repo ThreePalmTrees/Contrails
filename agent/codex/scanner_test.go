@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"contrails/agent"
 )
 
 const (
@@ -76,8 +78,8 @@ func TestScanner_BrowseProjects(t *testing.T) {
 	if len(projects) != 2 {
 		t.Fatalf("got %d projects, want 2: %#v", len(projects), projects)
 	}
-	wantA := normalizeDirectory(dirA)
-	wantB := normalizeDirectory(dirB)
+	wantA := agent.NormalizeDirectory(dirA)
+	wantB := agent.NormalizeDirectory(dirB)
 	if projects[0].Directory != wantA || projects[0].SessionCount != 2 ||
 		projects[0].LastActivityAt != time.Unix(3000, 0).UnixMilli() {
 		t.Errorf("first project = %#v, want %q with 2 sessions at 3000s", projects[0], wantA)
@@ -148,8 +150,8 @@ func TestScanner_ResolvesCwdSymlink(t *testing.T) {
 	if len(sessions) != 1 {
 		t.Fatalf("got %d sessions, want 1", len(sessions))
 	}
-	if sessions[0].directory != normalizeDirectory(target) {
-		t.Errorf("directory = %q, want %q", sessions[0].directory, normalizeDirectory(target))
+	if sessions[0].directory != agent.NormalizeDirectory(target) {
+		t.Errorf("directory = %q, want %q", sessions[0].directory, agent.NormalizeDirectory(target))
 	}
 }
 

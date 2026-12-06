@@ -93,7 +93,7 @@ func (s *scanner) browseProjects() ([]ScannedProject, error) {
 
 	merged := make(map[string]*ScannedProject)
 	for _, session := range sessions {
-		directory := normalizeDirectory(session.directory)
+		directory := agent.NormalizeDirectory(session.directory)
 		if directory == "" {
 			continue
 		}
@@ -133,10 +133,10 @@ func (s *scanner) listSessions(workspacePath string) ([]sessionInfo, error) {
 		return nil, err
 	}
 
-	target := normalizeDirectory(workspacePath)
+	target := agent.NormalizeDirectory(workspacePath)
 	var results []sessionInfo
 	for _, session := range sessions {
-		if normalizeDirectory(session.directory) == target {
+		if agent.NormalizeDirectory(session.directory) == target {
 			results = append(results, session)
 		}
 	}
@@ -399,17 +399,4 @@ func fileSignature(files []scannedFile, title string) string {
 	}
 	signature.WriteString(title)
 	return signature.String()
-}
-
-// normalizeDirectory resolves symlinks so two spellings of one directory
-// group together. Paths that no longer exist fall back to their cleaned form.
-func normalizeDirectory(directory string) string {
-	if directory == "" {
-		return ""
-	}
-	resolved, err := filepath.EvalSymlinks(directory)
-	if err != nil {
-		return filepath.Clean(directory)
-	}
-	return resolved
 }
