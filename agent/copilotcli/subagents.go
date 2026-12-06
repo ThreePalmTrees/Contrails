@@ -52,6 +52,8 @@ func (a *assembler) applySubagent(event eventEnvelope) bool {
 		return true
 
 	case "subagent.completed", "subagent.failed":
+		// A completed subagent can receive more work, so its events keep
+		// buffering and finish attaches the whole buffer once.
 		if event.Type == "subagent.failed" {
 			var data subagentData
 			_ = json.Unmarshal(event.Data, &data)
@@ -61,7 +63,6 @@ func (a *assembler) applySubagent(event eventEnvelope) bool {
 				})
 			}
 		}
-		a.attach(event.AgentID)
 		return true
 	}
 

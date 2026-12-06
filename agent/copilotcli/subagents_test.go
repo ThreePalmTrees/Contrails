@@ -66,6 +66,27 @@ func TestFailedSubagentAppendsItsError(t *testing.T) {
 	}
 }
 
+func TestSubagentEventsAfterCompletionAreKept(t *testing.T) {
+	messages := assembleEvents(subagentEvents(t,
+		eventLine(t, "user.message", "agent-1", "t4", map[string]any{"content": "First prompt"}),
+		eventLine(t, "assistant.message", "agent-1", "t5", map[string]any{"content": "First reply"}),
+		eventLine(t, "subagent.completed", "agent-1", "t6", map[string]any{"toolCallId": "call-task"}),
+		eventLine(t, "user.message", "agent-1", "t7", map[string]any{"content": "Follow-up prompt"}),
+		eventLine(t, "assistant.message", "agent-1", "t8", map[string]any{"content": "Follow-up reply"}),
+	))
+
+	subParts := messages[1].Parts[0].SubParts
+	want := []string{"First prompt", "First reply", "Follow-up prompt", "Follow-up reply"}
+	if len(subParts) != len(want) {
+		t.Fatalf("SubParts = %#v, want %d parts", subParts, len(want))
+	}
+	for i := range want {
+		if subParts[i].Type != agent.PartText || subParts[i].Content != want[i] {
+			t.Errorf("sub-part %d = %#v, want text %q", i, subParts[i], want[i])
+		}
+	}
+}
+
 func TestSubagentWithoutAnEndIsAttachedAtTheEnd(t *testing.T) {
 	messages := assembleEvents(subagentEvents(t,
 		eventLine(t, "assistant.message", "agent-1", "t4", map[string]any{"content": "Unfinished reply"}),
