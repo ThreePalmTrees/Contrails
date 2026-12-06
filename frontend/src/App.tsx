@@ -68,7 +68,7 @@ function App() {
       setSaveSubagentContent(f.saveSubagentContent);
     }).catch(() => {});
     GetVersion().then((v) => setIsDevBuild(v === "dev")).catch(() => {});
-    setIsWindows(runningOnWindows());
+    runningOnWindows().then(setIsWindows);
     const cancel = onEvent(AppEvents.UpdateAvailable, (info) => {
       if (info && info.latestVersion) {
         setUpdateInfo(info);

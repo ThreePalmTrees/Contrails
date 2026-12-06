@@ -26,6 +26,11 @@ export function copyText(text: string): Promise<boolean> {
   );
 }
 
-export function isWindows(): boolean {
-  return System.IsWindows();
+// System.IsWindows() reads a value Wails injects only after the page has
+// loaded, so it is false while the app first renders. Ask the backend instead.
+export function isWindows(): Promise<boolean> {
+  return System.Environment().then(
+    (env) => env.OS === "windows",
+    () => false,
+  );
 }
