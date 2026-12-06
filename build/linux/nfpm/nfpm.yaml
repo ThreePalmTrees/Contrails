@@ -10,7 +10,7 @@ version: "0.0.0"
 section: "default"
 priority: "extra"
 maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "Turns AI chat sessions into markdown"
+description: "Chat history preserver for coding agents"
 vendor: "ThreePalmTrees"
 homepage: "https://wails.io"
 license: "MIT"

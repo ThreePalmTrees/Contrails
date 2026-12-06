@@ -8,9 +8,9 @@ info:
   companyName: "ThreePalmTrees" # The name of the company
   productName: "Contrails" # The name of the application
   productIdentifier: "com.wails.contrails" # The unique product identifier
-  description: "Turns AI chat sessions into markdown" # The application description
+  description: "Chat history preserver for coding agents" # The application description
   copyright: "(c) 2026, ThreePalmTrees" # Copyright text
-  comments: "Turns AI chat sessions into markdown" # Comments
+  comments: "Chat history preserver for coding agents" # Comments
   version: "0.0.0" # The application version
 
 # iOS build configuration (uncomment to customise iOS project generation)

@@ -8,10 +8,10 @@
 			"FileVersion": "0.0.0",
 			"ProductVersion": "0.0.0",
 			"CompanyName": "ThreePalmTrees",
-			"FileDescription": "Turns AI chat sessions into markdown",
+			"FileDescription": "Chat history preserver for coding agents",
 			"LegalCopyright": "(c) 2026, ThreePalmTrees",
 			"ProductName": "Contrails",
-			"Comments": "Turns AI chat sessions into markdown"
+			"Comments": "Chat history preserver for coding agents"
 		}
 	}
 }

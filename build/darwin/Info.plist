@@ -5,7 +5,7 @@
 		<key>CFBundleExecutable</key>
 		<string>contrails</string>
 		<key>CFBundleGetInfoString</key>
-		<string>Turns AI chat sessions into markdown</string>
+		<string>Chat history preserver for coding agents</string>
 		<key>CFBundleIconFile</key>
 		<string>icons</string>
 		<key>CFBundleIdentifier</key>
