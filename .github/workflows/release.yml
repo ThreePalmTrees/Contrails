@@ -50,8 +50,10 @@ jobs:
       - name: Install Yarn
         run: npm install -g yarn
 
+      # gtk3: on Linux the CLI otherwise links GTK 4 / WebKitGTK 6.0, which are
+      # not installed (the app builds against GTK 3). Ignored on macOS/Windows.
       - name: Install Wails
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+        run: go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       - name: Check bindings are up to date
         if: matrix.platform == 'linux'
