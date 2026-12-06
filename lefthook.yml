@@ -21,4 +21,4 @@ pre-commit:
           exit 0
         fi
         wails3 task common:generate:bindings
-        test -z "$(git status --porcelain frontend/bindings)"
+        test -z "$(git status --porcelain frontend/bindings go.mod go.sum)"
