@@ -12,7 +12,7 @@ import { useTheme, Theme } from "./hooks/useTheme";
 import { DirectoryOpenerDialog } from "./components/DirectoryOpenerDialog";
 import { ErrorsPanel } from "./components/ErrorsPanel";
 import { Project } from "./types";
-import { AgentType } from "./agents";
+import { AGENTS, AgentType, VSCODE_AGENT } from "./agents";
 import { BrowserOpenURL, EventsOn, Environment } from "../wailsjs/runtime/runtime";
 import { GetAnalyticsEnabled, SetAnalyticsEnabled, GetSaveClaudeDebugFiles, SetSaveClaudeDebugFiles, GetContrailFilterSettings, SetContrailFilterSettings, ApplyAppUpdate, GetVersion } from "../wailsjs/go/main/App";
 import "./App.css";
@@ -76,20 +76,23 @@ function App() {
     return cancel;
   }, []);
 
-  // Collect existing watch dirs for duplicate prevention
-  const existingWatchDirs = useMemo(
-    () => projects.flatMap((p) => {
-      const dirs: string[] = [];
-      if (p.watchDir) dirs.push(p.watchDir);
-      if (p.sources) {
-        for (const s of p.sources) {
-          if (s.watchDir) dirs.push(s.watchDir);
-        }
+  // Collect the folders each source type already watches, so a folder blocks
+  // only its own type. A project's legacy top-level watchDir counts as VS Code,
+  // matching getAgentWatchDir.
+  const existingWatchDirsByType = useMemo(() => {
+    const byType = Object.fromEntries(
+      AGENTS.map((agent) => [agent.type, [] as string[]])
+    ) as Record<AgentType, string[]>;
+    for (const project of projects) {
+      if (project.watchDir) byType[VSCODE_AGENT.type].push(project.watchDir);
+      for (const source of project.sources ?? []) {
+        if (!source.watchDir) continue;
+        const dirs = byType[source.type as AgentType];
+        if (dirs) dirs.push(source.watchDir);
       }
-      return dirs;
-    }),
-    [projects]
-  );
+    }
+    return byType;
+  }, [projects]);
 
   const handleRename = async (project: Project, name: string) => {
     await updateProject({ ...project, name });
@@ -235,7 +238,7 @@ function App() {
 
       {showAddDialog && (
         <AddProjectDialog
-          existingWatchDirs={existingWatchDirs}
+          existingWatchDirsByType={existingWatchDirsByType}
           onAdd={async (project) => {
             await addProject(project);
             setShowAddDialog(false);
@@ -248,7 +251,7 @@ function App() {
         <AddProjectDialog
           existingProject={editProject}
           editTargetTab={editTab}
-          existingWatchDirs={existingWatchDirs}
+          existingWatchDirsByType={existingWatchDirsByType}
           onAdd={async (project) => {
             await updateProject(project);
             setEditProject(null);

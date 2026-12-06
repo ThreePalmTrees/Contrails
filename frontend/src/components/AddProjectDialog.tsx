@@ -17,7 +17,7 @@ import { ScannedDirectoryTab, shortenPath } from "./ScannedDirectoryTab";
 interface Props {
   onAdd: (project: Project) => void;
   onCancel: () => void;
-  existingWatchDirs: string[];
+  existingWatchDirsByType: Record<AgentType, string[]>;
   existingProject?: Project;
   editTargetTab?: AgentType | "output";
 }
@@ -31,7 +31,7 @@ interface ScannedAgentState {
 
 const EMPTY_SCANNED_STATE: ScannedAgentState = { projects: [], loading: false, search: "", selected: null };
 
-export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingProject, editTargetTab }: Props) {
+export function AddProjectDialog({ onAdd, onCancel, existingWatchDirsByType, existingProject, editTargetTab }: Props) {
   const [step, setStep] = useState<"sources" | "configure">(editTargetTab === "output" ? "configure" : "sources");
 
   // Agent source selection
@@ -214,7 +214,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
 
   // Filtered VS Code workspaces
   const { available: vscodeAvailable, configured: vscodeConfigured } = useMemo(() => {
-    const existingSet = new Set(existingWatchDirs);
+    const existingSet = new Set(existingWatchDirsByType[VSCODE_AGENT.type] ?? []);
     const filtered = workspaces.filter((ws) =>
       ws.name.toLowerCase().includes(vscodeSearch.toLowerCase())
     );
@@ -228,11 +228,11 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
       }
     }
     return { available: avail, configured: conf };
-  }, [workspaces, vscodeSearch, existingWatchDirs]);
+  }, [workspaces, vscodeSearch, existingWatchDirsByType]);
 
   // Filtered Claude Code projects
   const { available: claudeAvailable, configured: claudeConfigured } = useMemo(() => {
-    const existingSet = new Set(existingWatchDirs);
+    const existingSet = new Set(existingWatchDirsByType[CLAUDECODE_AGENT.type] ?? []);
     const filtered = claudeProjects.filter((p) =>
       p.displayName.toLowerCase().includes(claudeSearch.toLowerCase())
     );
@@ -246,7 +246,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
       }
     }
     return { available: avail, configured: conf };
-  }, [claudeProjects, claudeSearch, existingWatchDirs]);
+  }, [claudeProjects, claudeSearch, existingWatchDirsByType]);
 
   // The picker selection for an agent, in the shape the dialog saves.
   const selectionFor = (type: AgentType): { displayName: string; watchDir: string; workspacePath: string } | null => {
@@ -681,7 +681,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirs, existingP
                   loading={state.loading}
                   search={state.search}
                   selected={state.selected}
-                  existingWatchDirs={existingWatchDirs}
+                  existingWatchDirs={existingWatchDirsByType[agent.type] ?? []}
                   currentWatchDir={existingProject?.sources?.find(s => s.type === agent.type)?.watchDir}
                   onSearch={(value) => updateScanned(agent.type, { search: value })}
                   onSelect={(project) => selectScannedProject(agent, project)}
