@@ -1,6 +1,8 @@
 How to install Contrails
 ========================
 
+Requires macOS 12 (Monterey) or later.
+
 1. Drag "contrails.app" to your Applications folder.
 
 2. Open Terminal and run this command:

@@ -23,7 +23,7 @@ This way you keep the reasoning that led to fixing a bug or implementing a featu
 
 ![Contrails Screenshot](screenshot.png)
 
-Built with [Wails v2](https://wails.io/) (Go + React + TypeScript).
+Built with [Wails v3.1.0](https://v3.wails.io/) (Go + React + TypeScript).
 
 ## Why
 
@@ -49,11 +49,15 @@ In the app, the VS Code extension and the CLI share one **GitHub Copilot** toggl
 
 ### Windows
 
+Requires the Microsoft Edge WebView2 runtime. It is included in Windows 10 and 11; on a system without it, install the runtime from Microsoft first, otherwise Contrails starts with no window. The release zip contains only `contrails.exe` and does not bundle a WebView2 installer.
+
 1. Download `Contrails-windows.zip` from the [latest release](https://github.com/ThreePalmTrees/Contrails/releases/latest)
 2. Unzip the archive
 3. Run `contrails.exe`
 
 ### macOS
+
+Requires macOS 12 (Monterey) or later.
 
 1. Download `Contrails-macos.zip` from the [latest release](https://github.com/ThreePalmTrees/Contrails/releases/latest)
 2. Unzip and drag `contrails.app` to your Applications folder
@@ -75,7 +79,7 @@ In the app, the VS Code extension and the CLI share one **GitHub Copilot** toggl
    ./contrails
    ```
 
-> **Dependencies:** Linux requires WebKit2GTK and GTK3 runtime libraries. On Ubuntu/Debian: `sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0`. On Fedora: `sudo dnf install gtk3 webkit2gtk4.1`. Most desktop Linux distributions have these pre-installed.
+> **Dependencies:** Linux requires the GTK 3 and WebKit2GTK 4.1 runtime libraries. On Ubuntu/Debian: `sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0`. On Fedora: `sudo dnf install gtk3 webkit2gtk4.1`. Most desktop Linux distributions have these pre-installed.
 
 ## Features
 
@@ -95,11 +99,13 @@ In the app, the VS Code extension and the CLI share one **GitHub Copilot** toggl
 
 ```
 contrails/
-├── main.go              # Wails app entry, macOS window config, build-time Version + PostHogAPIKey
+├── main.go              # Wails v3 composition root: application, window, menu, runtime wiring, event registration, build-time Version + PostHogAPIKey
 ├── app.go               # Composition root: project CRUD, driver registry, processing dispatch
 ├── analytics.go         # PostHog client wrapper — fail-safe, opt-out, device ID, event tracking
 ├── updater.go           # GitHub Releases update checker + atomic .app bundle replacement
-├── runtime.go           # Interfaces (EventEmitter, DialogOpener) + Wails implementations
+├── events.go            # Frontend event names + typed emit helpers
+├── runtime.go           # Ports (EventEmitter, DialogOpener), slog logger, test doubles
+├── runtime_wails.go     # Wails v3 adapters: events, directory dialogs, app lifecycle
 ├── types.go             # Project, AgentSource, event structs + type aliases to agent pkg
 ├── watcher.go           # fsnotify-based VS Code directory watcher
 ├── agent/
@@ -155,10 +161,12 @@ contrails/
 │       ├── assemble.go      # Turn assembler from decoded events
 │       └── subagents.go     # Subagent buffers nested under their call
 └── frontend/
+    ├── bindings/            # Generated, committed TypeScript bindings to Go services
     └── src/
         ├── App.tsx              # Root component: sidebar + main layout
         ├── App.css              # All component styles
         ├── style.css            # CSS reset, variables, base styles
+        ├── platform.ts          # Wails v3 runtime calls — the only file importing @wailsio/runtime
         ├── types.ts             # TypeScript interfaces
         ├── hooks/
         │   └── useProjects.ts   # State management, watcher event listener
@@ -174,10 +182,13 @@ contrails/
 
 | File | Responsibility |
 |------|---------------|
+| `main.go` | Wails v3 composition root — creates the application, main window and macOS menu, wires the runtime adapters, registers typed event payloads, and holds build-time `Version` and `PostHogAPIKey`. |
 | `app.go` | Composition root — project CRUD (persisted to platform config dir + `contrails/projects.json`), driver registry + dispatch, native directory pickers, workspace scanning, incremental processing, telemetry settings, update check. Implements `claudecode.SignalHandler` to receive signal events via dependency inversion. |
 | `analytics.go` | PostHog client wrapper — fail-safe design (all methods silently no-op on failure), device ID generation/persistence (`~/.config/contrails/device_id`), opt-out support, event tracking (app lifecycle, project/source/contrail events). Disabled entirely when API key is empty (dev builds). |
 | `updater.go` | GitHub Releases update checker — polls `ThreePalmTrees/Contrails` releases, semantic version comparison, downloads and atomically replaces the full `.app` bundle, relaunches via `open`. Skipped for `dev` builds. |
-| `runtime.go` | Testability interfaces (`Logger`, `EventEmitter`, `DialogOpener`) with production (Wails-backed) and test (Noop, Recording) implementations. `Logger` is a type alias for `agent.Logger`. |
+| `events.go` | Frontend event names and typed emit helpers for errors, updates, watcher events, processed files, processing progress and source changes. |
+| `runtime.go` | Ports (`Logger`, `EventEmitter`, `DialogOpener`), the `slog`-based logger, and test doubles (`Noop`, `Recording`). `Logger` is a type alias for `agent.Logger`. |
+| `runtime_wails.go` | Wails v3 adapters for the ports: event emission, native directory dialogs, and application startup/shutdown lifecycle. |
 | `watcher.go` | Wraps `fsnotify` to watch VS Code `chatSessions/` directories for `.jsonl` files, emits events to frontend via Wails runtime |
 | `types.go` | Project, AgentSource, event structs (WatcherEvent, FileProcessedEvent). Parsed session types are aliases to `agent.ParsedSession` etc. |
 | `agent/driver.go` | `AgentDriver` interface (Setup, Teardown, Activate, Deactivate, ProcessAll) + `ProcessCallbacks` struct |
@@ -196,6 +207,8 @@ contrails/
 
 | File | Responsibility |
 |------|---------------|
+| `platform.ts` | Wraps Wails v3 runtime calls for events, clipboard, system information and opening links. The only frontend file that imports `@wailsio/runtime`. |
+| `bindings/` | Generated, committed TypeScript bindings to the Go services. Regenerate with `wails3 task common:generate:bindings`; never edit by hand. CI and the pre-commit hook fail when they are stale. |
 | `useProjects.ts` | Centralized state hook — loads projects, listens for watcher events, auto-processes on file changes, persists selection to localStorage |
 | `ProjectList.tsx` | Sidebar list with inline rename, status dots (green = watching), context menu (rename, pause, process, remove) |
 | `AddProjectDialog.tsx` | Agent-aware project setup — browse auto-detected VS Code, Copilot CLI, Claude Code, OpenCode, and Codex sources, configure name + output dir. The two Copilot sources share one "GitHub Copilot" toggle with a VS Code extension / Copilot CLI switch |
@@ -256,9 +269,9 @@ CLI sessions that VS Code starts in its terminal live in the CLI store and show 
 
 ## Development Prerequisites
 
-- **Go** ≥ 1.23
-- **Node.js** ≥ 18
-- **Wails CLI** - `go install github.com/wailsapp/wails/v2/cmd/wails@latest`
+- **Go** ≥ 1.26
+- **Node.js** ≥ 18 with **yarn**
+- **Wails v3 CLI** - `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
 - **Lefthook** - `go install github.com/evilmartians/lefthook@latest`
 
 ## Development
@@ -270,8 +283,8 @@ cd frontend && yarn --ignore-scripts && cd ..
 # Install git hooks
 lefthook install
 
-# Run in development mode (hot reload)
-wails dev
+# Run in development mode (hot reload; reads build/config.yml)
+wails3 dev
 ```
 
 ## Testing
@@ -301,12 +314,30 @@ Tests use `t.TempDir()` for filesystem isolation and interface injection (define
 ./buildLinux.sh 1.2.3 phc_xxxx
 
 # Outputs:
-# macOS:   build/bin/contrails.app
-# Windows: build/bin/contrails.exe
-# Linux:   build/bin/contrails
+# macOS:   bin/contrails.app
+# Windows: bin/contrails.exe
+# Linux:   bin/contrails
 ```
 
-Each build script wraps `wails build` with the appropriate platform flag, injects `Version` and `PostHogAPIKey` via `-ldflags` when provided. `buildLinux.sh` additionally passes `-tags webkit2_41` for Ubuntu 24.04+ compatibility. When `Version` is `"dev"` (no arguments), update checks and telemetry are disabled.
+Each build script calls the matching Wails v3 task: `wails3 task darwin:package:universal`, `wails3 task windows:build` or `wails3 task linux:build`. `Version` and `PostHogAPIKey` are passed through as `EXTRA_LDFLAGS` when provided. `buildLinux.sh` builds with `EXTRA_TAGS=gtk3` (GTK 3 + WebKit2GTK 4.1) for Ubuntu 24.04+ compatibility. When `Version` is `"dev"` (no arguments), update checks and telemetry are disabled.
+
+With a version argument, each script first runs `wails3 update build-assets` to stamp that version into the macOS plists and the Windows resources, then restores `build/` afterwards so the working tree stays clean.
+
+The Wails v3 project configuration lives in `build/`:
+
+- `build/config.yml` — product name, identifier, version and description, plus dev-mode settings.
+- `build/appicon.png` — source image for the application icon.
+- `build/Taskfile.yml` — shared tasks for frontend install/build, binding generation, icons and build-asset generation.
+- `build/darwin/`, `build/windows/`, `build/linux/` — per-platform Taskfiles and assets; the plists, icons, desktop entry and Windows resources are generated from `build/config.yml` and `build/appicon.png`.
+
+Regenerate icons and platform metadata after changing `config.yml` or `appicon.png`:
+
+```bash
+wails3 task common:generate:icons
+wails3 task common:update:build-assets
+```
+
+`frontend/bindings/` holds the generated TypeScript bindings to the Go services. It is committed; regenerate it with `wails3 task common:generate:bindings` and never edit it by hand. CI and the pre-commit hook fail when the bindings are stale. See [build/README.md](build/README.md) for the build directory layout.
 
 ## Releasing
 
@@ -375,7 +406,7 @@ Contrails collects anonymous telemetry via [PostHog](https://posthog.com/) to un
 - **Opt-out:** Click the "Telemetry on/off" toggle in the sidebar footer. The preference is saved immediately and persists across restarts.
 - **Device identity:** A random UUID is generated on first launch and stored locally. There are no user accounts.
 - **Fail-safe:** Telemetry never blocks the app. If PostHog is unreachable or returns an error, events are silently dropped.
-- **Dev builds:** Telemetry is completely disabled when no API key is injected (local `wails dev` / `wails build` without `-ldflags`).
+- **Dev builds:** Telemetry is completely disabled when no API key is injected (local builds without the PostHog key in `-ldflags`).
 
 ## License
 

@@ -1,35 +1,34 @@
 # Build Directory
 
-The build directory is used to house all the build files and assets for your application. 
+Build configuration, per-platform Taskfiles and assets for Wails v3.
 
 The structure is:
 
-* bin - Output directory
-* darwin - macOS specific files
-* windows - Windows specific files
+- `config.yml` — product name, identifier, version, description and dev-mode settings
+- `appicon.png` — source image for the application icon
+- `Taskfile.yml` — shared tasks: frontend install/build, binding generation, icons and build-asset generation
+- `darwin/` — macOS `Info.plist`, `Info.dev.plist`, `icons.icns` and Taskfile
+- `windows/` — Windows icon, `info.json`, manifest, NSIS installer files and Taskfile
+- `linux/` — desktop entry, AppImage and nfpm packaging files and Taskfile
+- `bin/` — build output (generated)
 
-## Mac
+## Regenerating assets
 
-The `darwin` directory holds files specific to Mac builds.
-These may be customised and used as part of the build. To return these files to the default state, simply delete them
-and
-build with `wails build`.
+Edit `config.yml` or replace `appicon.png`, then run from the repository root:
 
-The directory contains the following files:
+```bash
+wails3 task common:generate:icons
+wails3 task common:update:build-assets
+```
 
-- `Info.plist` - the main plist file used for Mac builds. It is used when building using `wails build`.
-- `Info.dev.plist` - same as the main plist file but used when building using `wails dev`.
+`generate:icons` rewrites `darwin/icons.icns` and `windows/icon.ico` from `appicon.png`. `update:build-assets` rewrites the macOS plists and the Windows resources from `config.yml`. Both commands rewrite tracked files, so commit the result.
 
-## Windows
+## Building
 
-The `windows` directory contains the manifest and rc files used when building with `wails build`.
-These may be customised for your application. To return these files to the default state, simply delete them and
-build with `wails build`.
+The repository build scripts call the platform Taskfiles:
 
-- `icon.ico` - The icon used for the application. This is used when building using `wails build`. If you wish to
-  use a different icon, simply replace this file with your own. If it is missing, a new `icon.ico` file
-  will be created using the `appicon.png` file in the build directory.
-- `installer/*` - The files used to create the Windows installer. These are used when building using `wails build`.
-- `info.json` - Application details used for Windows builds. The data here will be used by the Windows installer,
-  as well as the application itself (right click the exe -> properties -> details)
-- `wails.exe.manifest` - The main application manifest file.
+- `./buildMacOS.sh` runs `wails3 task darwin:package:universal` and writes `bin/contrails.app`
+- `./buildWindows.sh` runs `wails3 task windows:build` and writes `bin/contrails.exe`
+- `./buildLinux.sh` runs `wails3 task linux:build` with `EXTRA_TAGS=gtk3` and writes `bin/contrails`
+
+Each script accepts an optional version and PostHog API key. With a version, the script stamps it into the platform assets with `wails3 update build-assets` and restores `build/` afterwards.
