@@ -12,10 +12,13 @@ trap 'rm -rf "$OUT"' EXIT
 
 # Prints the pkg-config modules that the cgo files of a package and its
 # dependencies require on Linux. $1: build tags, $2: package.
+# Fails (rather than printing nothing) when go list fails or finds no module,
+# so the check cannot pass in silence.
 linux_pkgconfig_modules() {
-  GOOS=linux GOARCH=amd64 CGO_ENABLED=1 go list -tags "$1" -deps \
-    -f '{{$d := .Dir}}{{range .CgoFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}' "$2" |
-    xargs grep -h '^#cgo .*pkg-config:' |
+  local files mods
+  files="$(GOOS=linux GOARCH=amd64 CGO_ENABLED=1 go list -tags "$1" -deps \
+    -f '{{$d := .Dir}}{{range .CgoFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}' "$2")" || return 1
+  mods="$(printf '%s\n' "$files" | xargs grep -h '^#cgo .*pkg-config:' |
     awk '{
       split($0, parts, "pkg-config:")
       n = split(parts[1], cond, " ")
@@ -23,7 +26,12 @@ linux_pkgconfig_modules() {
       if (c != "" && (c !~ /linux/ || c ~ /!linux/)) next
       m = split(parts[2], mods, " ")
       for (i = 1; i <= m; i++) if (mods[i] !~ /^-/) print mods[i]
-    }' | sort -u
+    }' | sort -u)"
+  if [ -z "$mods" ]; then
+    echo "error: found no Linux pkg-config modules for $2 (tags: $1)" >&2
+    return 1
+  fi
+  printf '%s\n' "$mods"
 }
 
 check_modules() { # $1: what, rest: modules
@@ -43,10 +51,14 @@ check_modules() { # $1: what, rest: modules
 }
 
 echo "==> Linux libraries"
-check_modules "the Linux app" $(linux_pkgconfig_modules "production,$LINUX_APP_TAGS" .)
+# Assigned first: a failure inside $(...) used as an argument would not stop set -e.
+APP_MODULES="$(linux_pkgconfig_modules "production,$LINUX_APP_TAGS" .)"
+check_modules "the Linux app" $APP_MODULES
 WAILS_DIR="$(go mod download -json "github.com/wailsapp/wails/v3@$CI_WAILS3_VERSION" |
   sed -n 's/^[[:space:]]*"Dir": "\(.*\)",$/\1/p')"
-check_modules "the wails3 CLI" $(cd "$WAILS_DIR" && GOFLAGS=-mod=mod linux_pkgconfig_modules "$CI_WAILS3_TAGS" ./cmd/wails3)
+test -d "$WAILS_DIR" || { echo "error: cannot find wails $CI_WAILS3_VERSION in the module cache" >&2; exit 1; }
+CLI_MODULES="$(cd "$WAILS_DIR" && GOFLAGS=-mod=mod linux_pkgconfig_modules "$CI_WAILS3_TAGS" ./cmd/wails3)"
+check_modules "the wails3 CLI" $CLI_MODULES
 
 echo "==> macOS"
 wails3 task darwin:package:universal BIN_DIR="$OUT/macos"
