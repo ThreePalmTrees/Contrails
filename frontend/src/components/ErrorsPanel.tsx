@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { AlertCircle, Check, Copy, X } from "lucide-react";
-import { ClipboardSetText } from "../../wailsjs/runtime/runtime";
+import { copyText } from "../platform";
 import { LoggedError } from "../types";
 
 interface ErrorsPanelProps {
@@ -45,14 +45,14 @@ export function ErrorsPanel({ errors, onClear }: ErrorsPanelProps) {
   }, [copiedAll]);
 
   const copyError = (error: LoggedError) => {
-    ClipboardSetText(formatError(error)).then((ok) => {
+    copyText(formatError(error)).then((ok) => {
       if (ok) setCopiedId(error.id);
     }).catch(() => {});
   };
 
   const copyAll = () => {
     const text = errors.map(formatError).join("\n\n");
-    ClipboardSetText(text).then((ok) => {
+    copyText(text).then((ok) => {
       if (ok) setCopiedAll(true);
     }).catch(() => {});
   };

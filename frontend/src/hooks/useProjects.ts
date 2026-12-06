@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { Project, ProcessingProgress, AppError, LoggedError } from "../types";
+import { Project, LoggedError } from "../types";
+import type { ProcessingProgress, AppError, Project as ProjectModel } from "../../bindings/contrails/models";
 import {
   GetProjects,
   AddProject,
@@ -8,10 +9,10 @@ import {
   ProcessAllSessions,
   ProcessFileIfNeeded,
   HandleDeletedFile,
-} from "../../wailsjs/go/main/App";
-import { main } from "../../wailsjs/go/models";
+} from "../../bindings/contrails/app";
 import { VSCODE_AGENT } from "../agents";
-import { EventsOn } from "../../wailsjs/runtime/runtime";
+import { onEvent } from "../platform";
+import * as AppEvents from "../../bindings/events";
 
 const SELECTED_PROJECT_KEY = "contrails:selectedProjectId";
 const BADGE_COUNTS_KEY = "contrails:badgeCounts";
@@ -71,7 +72,9 @@ export function useProjects() {
   const loadProjects = useCallback(async () => {
     try {
       const result = await GetProjects();
-      setProjects(result || []);
+      // The UI's Project mirrors the generated model; they differ only in the
+      // optional map/null shapes, which the UI already handles.
+      setProjects((result ?? []) as unknown as Project[]);
     } catch (err) {
       console.error("Failed to load projects:", err);
     } finally {
@@ -106,7 +109,7 @@ export function useProjects() {
 
   // Listen for watcher events and process incrementally
   useEffect(() => {
-    const cleanup = EventsOn("watcher:event", (event: { projectId: string; fileName: string; eventType: string }) => {
+    const cleanup = onEvent(AppEvents.WatcherEvent, (event: { projectId: string; fileName: string; eventType: string }) => {
       const project = projects.find((p) => p.id === event.projectId);
       if (!project) return;
 
@@ -139,7 +142,7 @@ export function useProjects() {
 
   // Listen for file-processed events (for badge tracking)
   useEffect(() => {
-    const cleanup = EventsOn("file:processed", (event: { projectId: string; fileName: string }) => {
+    const cleanup = onEvent(AppEvents.FileProcessed, (event: { projectId: string; fileName: string }) => {
       // Only track badge if project is not currently selected
       if (event.projectId !== selectedId) {
         setBadgeFiles((prev) => {
@@ -159,7 +162,7 @@ export function useProjects() {
 
   // Listen for processing progress events
   useEffect(() => {
-    const cleanup = EventsOn("processing:progress", (progress: ProcessingProgress) => {
+    const cleanup = onEvent(AppEvents.ProcessingProgress, (progress: ProcessingProgress) => {
       setProcessingProgress(progress);
     });
     return cleanup;
@@ -167,20 +170,20 @@ export function useProjects() {
 
   // Listen for app errors
   useEffect(() => {
-    const cleanup = EventsOn("app:error", (error: AppError) => {
+    const cleanup = onEvent(AppEvents.AppError, (error: AppError) => {
       recordError(error);
     });
     return cleanup;
   }, [recordError]);
 
   const addProject = useCallback(async (project: Project) => {
-    await AddProject(main.Project.createFrom(project));
+    await AddProject(project as unknown as ProjectModel);
     await loadProjects();
     setSelectedId(project.id);
   }, [loadProjects]);
 
   const updateProject = useCallback(async (project: Project) => {
-    await UpdateProject(main.Project.createFrom(project));
+    await UpdateProject(project as unknown as ProjectModel);
     await loadProjects();
   }, [loadProjects]);
 

@@ -13,8 +13,9 @@ import { DirectoryOpenerDialog } from "./components/DirectoryOpenerDialog";
 import { ErrorsPanel } from "./components/ErrorsPanel";
 import { Project } from "./types";
 import { AGENTS, AgentType, VSCODE_AGENT } from "./agents";
-import { BrowserOpenURL, EventsOn, Environment } from "../wailsjs/runtime/runtime";
-import { GetAnalyticsEnabled, SetAnalyticsEnabled, GetSaveClaudeDebugFiles, SetSaveClaudeDebugFiles, GetContrailFilterSettings, SetContrailFilterSettings, ApplyAppUpdate, GetVersion } from "../wailsjs/go/main/App";
+import { onEvent, openURL, isWindows as runningOnWindows } from "./platform";
+import * as AppEvents from "../bindings/events";
+import { GetAnalyticsEnabled, SetAnalyticsEnabled, GetSaveClaudeDebugFiles, SetSaveClaudeDebugFiles, GetContrailFilterSettings, SetContrailFilterSettings, ApplyAppUpdate, GetVersion } from "../bindings/contrails/app";
 import "./App.css";
 
 function App() {
@@ -67,8 +68,8 @@ function App() {
       setSaveSubagentContent(f.saveSubagentContent);
     }).catch(() => {});
     GetVersion().then((v) => setIsDevBuild(v === "dev")).catch(() => {});
-    Environment().then((env) => setIsWindows(env.platform === "windows")).catch(() => {});
-    const cancel = EventsOn("update:available", (info: any) => {
+    setIsWindows(runningOnWindows());
+    const cancel = onEvent(AppEvents.UpdateAvailable, (info) => {
       if (info && info.latestVersion) {
         setUpdateInfo(info);
       }
@@ -167,7 +168,7 @@ function App() {
                   setUpdating(true);
                   ApplyAppUpdate(updateInfo.downloadURL).catch(() => setUpdating(false));
                 } else {
-                  BrowserOpenURL(updateInfo.releaseURL);
+                  openURL(updateInfo.releaseURL);
                 }
               }}
             >
@@ -185,7 +186,7 @@ function App() {
         <footer className="sidebar-footer" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <button
             className="footer-link"
-            onClick={() => BrowserOpenURL("https://github.com/ThreePalmTrees/Contrails")}
+            onClick={() => openURL("https://github.com/ThreePalmTrees/Contrails")}
             title="GitHub"
           >
             <GithubIcon size={18} />

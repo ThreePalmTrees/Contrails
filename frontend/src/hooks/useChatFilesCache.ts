@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { ChatFileInfo } from "../types";
 import { AGENTS } from "../agents";
-import { ListChatFiles } from "../../wailsjs/go/main/App";
-import { EventsOn } from "../../wailsjs/runtime/runtime";
+import { ListChatFiles } from "../../bindings/contrails/app";
+import { onEvent } from "../platform";
+import * as AppEvents from "../../bindings/events";
 
 const DEBOUNCE_MS = 2000;
 
@@ -52,11 +53,11 @@ export function useChatFilesCache() {
 
   // Listen for events that should trigger cache invalidation
   useEffect(() => {
-    const unbindProcessed = EventsOn("file:processed", (event: { projectId: string }) => {
+    const unbindProcessed = onEvent(AppEvents.FileProcessed, (event: { projectId: string }) => {
       scheduleRefetch(event.projectId);
     });
 
-    const unbindWatcher = EventsOn("watcher:event", (event: { projectId: string; eventType: string }) => {
+    const unbindWatcher = onEvent(AppEvents.WatcherEvent, (event: { projectId: string; eventType: string }) => {
       // For "created" or "removed" events, always schedule refetch (list changed)
       // For "modified" events, also schedule but debounce will batch them
       scheduleRefetch(event.projectId);
@@ -65,7 +66,7 @@ export function useChatFilesCache() {
     const unbinds: (() => void)[] = [];
     for (const agent of AGENTS) {
       if (agent.changeEvent) {
-        unbinds.push(EventsOn(agent.changeEvent, (event: { projectId: string }) => {
+        unbinds.push(onEvent(agent.changeEvent, (event: { projectId: string }) => {
           scheduleRefetch(event.projectId);
         }));
       }

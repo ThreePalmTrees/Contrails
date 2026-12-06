@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { X, FolderOpen, Download, Sun, Moon, ChevronDown } from "lucide-react";
 import type { Theme } from "../hooks/useTheme";
-import { DetectIDEs, GetFileManagerInfo, GetDirectoryOpener, SetDirectoryOpener, OpenDirectoryWith, GetVersion, ApplyAppUpdate, CheckForAppUpdate } from "../../wailsjs/go/main/App";
-import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
-import { main } from "../../wailsjs/go/models";
+import { DetectIDEs, GetFileManagerInfo, GetDirectoryOpener, SetDirectoryOpener, OpenDirectoryWith, GetVersion, ApplyAppUpdate, CheckForAppUpdate } from "../../bindings/contrails/app";
+import { openURL } from "../platform";
+import type { IDEOption } from "../../bindings/contrails/models";
 
 interface IDEChoice {
   name: string;
@@ -96,7 +96,7 @@ export function DirectoryOpenerDialog({ dirPath, onClose, updateInfo, analyticsE
 
   useEffect(() => {
     Promise.all([DetectIDEs(), GetDirectoryOpener(), GetFileManagerInfo()]).then(([detected, saved, fm]) => {
-      const options: IDEChoice[] = detected.map((d: main.IDEOption) => ({
+      const options: IDEChoice[] = (detected ?? []).map((d: IDEOption) => ({
         name: d.name,
         command: d.command,
       }));
@@ -386,7 +386,7 @@ export function DirectoryOpenerDialog({ dirPath, onClose, updateInfo, analyticsE
                       setUpdating(true);
                       ApplyAppUpdate(update.downloadURL).catch(() => setUpdating(false));
                     } else {
-                      BrowserOpenURL(update.releaseURL);
+                      openURL(update.releaseURL);
                     }
                   }}
                 >

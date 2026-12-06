@@ -8,8 +8,8 @@ import {
   GetDefaultOutputDir,
   ValidateOutputDir,
   GetWorkspaceStoragePath,
-} from "../../wailsjs/go/main/App";
-import { claudecode } from "../../wailsjs/go/models";
+} from "../../bindings/contrails/app";
+import type { ScannedProject as ClaudeScannedProject } from "../../bindings/contrails/agent/claudecode";
 import { AGENT_GROUPS, AGENTS, AgentType, CLAUDECODE_AGENT, SCANNED_AGENTS, ScannedAgent, ScannedDirectory, TOGGLES, VSCODE_AGENT, defaultEditTab, getAgentWatchDir, groupMembers, tabFor } from "../agents";
 import { AgentLogo } from "./AgentLogo";
 import { ScannedDirectoryTab, shortenPath } from "./ScannedDirectoryTab";
@@ -47,10 +47,10 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirsByType, exi
   const [selectedVSCode, setSelectedVSCode] = useState<WorkspaceInfo | null>(null);
 
   // Claude Code state
-  const [claudeProjects, setClaudeProjects] = useState<claudecode.ScannedProject[]>([]);
+  const [claudeProjects, setClaudeProjects] = useState<ClaudeScannedProject[]>([]);
   const [claudeLoading, setClaudeLoading] = useState(false);
   const [claudeSearch, setClaudeSearch] = useState("");
-  const [selectedClaude, setSelectedClaude] = useState<claudecode.ScannedProject | null>(null);
+  const [selectedClaude, setSelectedClaude] = useState<ClaudeScannedProject | null>(null);
 
   // Scanned-directory state, one entry per agent type that scans for folders
   const [scanned, setScanned] = useState<Record<string, ScannedAgentState>>({});
@@ -96,7 +96,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirsByType, exi
           transcriptDirectory: claudeSource,
           projectPath: existingProject.workspacePath,
           sessionCount: 0
-        } as claudecode.ScannedProject);
+        } as ClaudeScannedProject);
       }
 
       const existingScanned: Record<string, ScannedAgentState> = {};
@@ -236,8 +236,8 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirsByType, exi
     const filtered = claudeProjects.filter((p) =>
       p.displayName.toLowerCase().includes(claudeSearch.toLowerCase())
     );
-    const avail: claudecode.ScannedProject[] = [];
-    const conf: claudecode.ScannedProject[] = [];
+    const avail: ClaudeScannedProject[] = [];
+    const conf: ClaudeScannedProject[] = [];
     for (const p of filtered) {
       if (existingSet.has(p.transcriptDirectory)) {
         conf.push(p);
@@ -283,7 +283,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirsByType, exi
     prefillName(VSCODE_AGENT.type, ws.name, ws.workspacePath || "");
   };
 
-  const selectClaudeProject = (project: claudecode.ScannedProject) => {
+  const selectClaudeProject = (project: ClaudeScannedProject) => {
     setSelectedClaude(project);
     prefillName(CLAUDECODE_AGENT.type, project.displayName, project.projectPath || "");
   };

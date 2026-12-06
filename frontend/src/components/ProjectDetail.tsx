@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { FolderOpen, Eye, EyeOff, MapPin, Play, Loader2, Layers, CheckCircle2, ChevronLeft, Pencil, Trash2, ExternalLink, ChevronDown, ChevronRight, Search, MoreHorizontal, Tag, X, Plus, Check, ArrowDownCircle } from "lucide-react";
-import { OpenDirectoryWith, GetDirectoryOpener } from "../../wailsjs/go/main/App";
+import { OpenDirectoryWith, GetDirectoryOpener } from "../../bindings/contrails/app";
 import { DirectoryOpenerDialog } from "./DirectoryOpenerDialog";
 import { AgentLogo } from "./AgentLogo";
-import { Project, ProcessingProgress, ChatFileInfo, Category } from "../types";
+import { Project, ChatFileInfo, Category } from "../types";
+import type { ProcessingProgress } from "../../bindings/contrails/models";
 import { AGENTS, AgentType, getAgentWatchDir, VSCODE_AGENT } from "../agents";
-import { PreviewChatFile, ProcessSingleFile, ReadExistingContrail, IgnoreChat, UnignoreChat, CreateCategory, RenameCategory, DeleteCategory, AssignCategory, UnassignCategory } from "../../wailsjs/go/main/App";
-import { EventsOn } from "../../wailsjs/runtime/runtime";
+import { PreviewChatFile, ProcessSingleFile, ReadExistingContrail, IgnoreChat, UnignoreChat, CreateCategory, RenameCategory, DeleteCategory, AssignCategory, UnassignCategory } from "../../bindings/contrails/app";
+import { onEvent } from "../platform";
+import * as AppEvents from "../../bindings/events";
 import type { useChatFilesCache } from "../hooks/useChatFilesCache";
 
 function renderTextSegment(text: string, key: number): React.ReactNode {
@@ -458,11 +460,11 @@ export function ProjectDetail({ project, onToggle, onProcess, onEdit, onUpdatePr
       if (event.projectId === project.id) refreshPreview();
     };
     const unbinds = [
-      EventsOn("file:processed", refreshIfThisProject),
-      EventsOn("watcher:event", refreshIfThisProject),
+      onEvent(AppEvents.FileProcessed, refreshIfThisProject),
+      onEvent(AppEvents.WatcherEvent, refreshIfThisProject),
     ];
     for (const agent of AGENTS) {
-      if (agent.changeEvent) unbinds.push(EventsOn(agent.changeEvent, refreshIfThisProject));
+      if (agent.changeEvent) unbinds.push(onEvent(agent.changeEvent, refreshIfThisProject));
     }
 
     return () => {

@@ -1,3 +1,5 @@
+import type { AppError } from "../bindings/contrails/models";
+
 export interface AgentSource {
   type: string;
   watchDir?: string;
@@ -31,23 +33,6 @@ export interface WorkspaceInfo {
   sessionCount?: number;
 }
 
-export interface WatcherEvent {
-  projectId: string;
-  fileName: string;
-  eventType: "created" | "modified" | "removed";
-}
-
-export interface ProcessingProgress {
-  projectId: string;
-  current: number;
-  total: number;
-}
-
-export interface FileProcessedEvent {
-  projectId: string;
-  fileName: string;
-}
-
 export interface ChatFileInfo {
   fileName: string;
   filePath: string;
@@ -60,12 +45,6 @@ export interface ChatFileInfo {
   createdAt: number;
   ignored: boolean;
   categoryId?: string;
-}
-
-export interface AppError {
-  projectId: string;
-  projectName: string;
-  message: string;
 }
 
 // An app error kept in memory for the Errors panel.

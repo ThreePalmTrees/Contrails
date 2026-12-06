@@ -1,7 +1,10 @@
 import type { CSSProperties } from "react";
 import { Project } from "./types";
-import { BrowseCodexProjects, BrowseCopilotCLIProjects, BrowseOpenCodeProjects } from "../wailsjs/go/main/App";
-import { codex as codexModel, copilotcli as copilotcliModel, opencode as opencodeModel } from "../wailsjs/go/models";
+import { BrowseCodexProjects, BrowseCopilotCLIProjects, BrowseOpenCodeProjects } from "../bindings/contrails/app";
+import type { ScannedProject as CodexScannedProject } from "../bindings/contrails/agent/codex";
+import type { ScannedProject as CopilotCLIScannedProject } from "../bindings/contrails/agent/copilotcli";
+import type { ScannedProject as OpenCodeScannedProject } from "../bindings/contrails/agent/opencode";
+import * as AppEvents from "../bindings/events";
 import copilotLogo from "./assets/images/gh-copilot.png";
 import claudeLogo from "./assets/images/claude.png";
 import codexLogo from "./assets/images/codex.svg";
@@ -20,7 +23,7 @@ export type Scanner = () => Promise<ScannedDirectory[]>;
 
 const browseOpenCode: Scanner = async () => {
   const projects = await BrowseOpenCodeProjects();
-  return (projects ?? []).map((p: opencodeModel.ScannedProject) => ({
+  return (projects ?? []).map((p: OpenCodeScannedProject) => ({
     directory: p.directory,
     displayName: p.displayName,
     sessionCount: p.sessionCount,
@@ -30,7 +33,7 @@ const browseOpenCode: Scanner = async () => {
 
 const browseCodex: Scanner = async () => {
   const projects = await BrowseCodexProjects();
-  return (projects ?? []).map((p: codexModel.ScannedProject) => ({
+  return (projects ?? []).map((p: CodexScannedProject) => ({
     directory: p.directory,
     displayName: p.displayName,
     sessionCount: p.sessionCount,
@@ -40,7 +43,7 @@ const browseCodex: Scanner = async () => {
 
 const browseCopilotCLI: Scanner = async () => {
   const projects = await BrowseCopilotCLIProjects();
-  return (projects ?? []).map((p: copilotcliModel.ScannedProject) => ({
+  return (projects ?? []).map((p: CopilotCLIScannedProject) => ({
     directory: p.directory,
     displayName: p.displayName,
     sessionCount: p.sessionCount,
@@ -94,7 +97,7 @@ const opencode = {
   label: "OpenCode",
   logo: opencodeLogo,
   logoClass: null,
-  changeEvent: "opencode:changed",
+  changeEvent: AppEvents.OpencodeChanged,
   scanner: browseOpenCode,
   toggleAlt: null,
   toggleLogo: { height: "34px", width: "34px", objectFit: "contain", borderRadius: "4px" },
@@ -113,7 +116,7 @@ const codex = {
   label: "Codex",
   logo: codexLogo,
   logoClass: "icon-invert",
-  changeEvent: "codex:changed",
+  changeEvent: AppEvents.CodexChanged,
   scanner: browseCodex,
   toggleAlt: null,
   toggleLogo: { height: "34px", width: "34px", objectFit: "contain", borderRadius: "4px" },
@@ -132,7 +135,7 @@ const copilotcli = {
   label: "Copilot CLI",
   logo: copilotLogo,
   logoClass: "icon-invert",
-  changeEvent: "copilotcli:changed",
+  changeEvent: AppEvents.CopilotcliChanged,
   scanner: browseCopilotCLI,
   toggleAlt: null,
   toggleLogo: { height: "34px", width: "34px", objectFit: "contain" },
