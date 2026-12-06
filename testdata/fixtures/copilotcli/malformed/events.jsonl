@@ -1,0 +1,5 @@
+{"type":"session.start","data":{"sessionId":"session-malformed-0001","startTime":"2026-01-06T10:00:00.000Z","copilotVersion":"0.0.0-test","version":1,"context":{"cwd":"/Users/user/project","gitRoot":"/Users/user/project","branch":"main"}},"id":"evt-0101","parentId":null,"timestamp":"2026-01-06T10:00:00.000Z"}
+{"type":"user.message","data":{"content":"Summarise the changelog","messageId":"msg-user-0101"},"id":"evt-0102","parentId":"evt-0101","timestamp":"2026-01-06T10:00:02.000Z"}
+{"type":"assistant.message","data":{"content":"unterminated
+{"type":"assistant.message","data":{"messageId":"msg-assistant-0101","content":"The changelog has three entries.","model":"test-model","apiCallId":"api-0101"},"id":"evt-0104","parentId":"evt-0102","timestamp":"2026-01-06T10:00:04.000Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"call-truncated"
