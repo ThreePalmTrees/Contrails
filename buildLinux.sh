@@ -33,6 +33,7 @@ if [ -n "$VERSION" ]; then
 fi
 
 # Ubuntu 24.04+ needs the gtk3 tag for libwebkit2gtk-4.1.
-wails3 task linux:build EXTRA_TAGS=gtk3 EXTRA_LDFLAGS="$LDFLAGS"
+. build/linux/ci-deps.sh
+wails3 task linux:build EXTRA_TAGS="$LINUX_APP_TAGS" EXTRA_LDFLAGS="$LDFLAGS"
 
 echo "Build complete: bin/contrails"

@@ -384,7 +384,7 @@ Contributions are welcome! Here's how to get started:
 3. Install git hooks: `lefthook install`
 4. Create a feature branch from `main`
 5. Make your changes
-6. Commit your changes — pre-commit hooks will automatically run `yarn build`, `go vet`, and `go test`
+6. Commit your changes — pre-commit hooks will automatically run `yarn build`, `go vet`, `go test` and the bindings check. Before a push, `scripts/check-builds.sh` builds macOS, Windows and Linux (about 30 seconds); Linux is built without cgo, and the script checks that the release job installs every GTK/WebKit library the Linux build needs (`build/linux/ci-deps.sh`)
 7. Include a contrail of the agent session that produced the work (the `contrails/` directory in your project)
 8. Open a pull request against `main`
 

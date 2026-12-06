@@ -35,7 +35,9 @@ jobs:
 
       - name: Install Linux dependencies
         if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+        run: |
+          . build/linux/ci-deps.sh
+          sudo apt-get update && sudo apt-get install -y $CI_APT_PACKAGES
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -50,10 +52,12 @@ jobs:
       - name: Install Yarn
         run: npm install -g yarn
 
-      # gtk3: on Linux the CLI otherwise links GTK 4 / WebKitGTK 6.0, which are
-      # not installed (the app builds against GTK 3). Ignored on macOS/Windows.
+      # Version and tags come from build/linux/ci-deps.sh (the gtk3 tag only
+      # matters on Linux).
       - name: Install Wails
-        run: go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+        run: |
+          . build/linux/ci-deps.sh
+          go install -tags "$CI_WAILS3_TAGS" "github.com/wailsapp/wails/v3/cmd/wails3@$CI_WAILS3_VERSION"
 
       - name: Check bindings are up to date
         if: matrix.platform == 'linux'

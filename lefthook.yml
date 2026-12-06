@@ -22,3 +22,10 @@ pre-commit:
         fi
         wails3 task common:generate:bindings
         test -z "$(git status --porcelain frontend/bindings go.mod go.sum)"
+
+# Builds macOS, Windows and Linux like the release job, so code that does not
+# build is never pushed. Skip in an emergency with git push --no-verify.
+pre-push:
+  jobs:
+    - name: release-builds
+      run: scripts/check-builds.sh
