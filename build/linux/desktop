@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Contrails
+Comment=Turns AI chat sessions into markdown
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/contrails %u
+Terminal=false
+Type=Application
+Icon=contrails
+Categories=Utility;
+StartupWMClass=contrails
+
+ 
