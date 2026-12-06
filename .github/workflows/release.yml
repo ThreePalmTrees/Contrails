@@ -51,7 +51,13 @@ jobs:
         run: npm install -g yarn
 
       - name: Install Wails
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Check bindings are up to date
+        if: matrix.platform == 'linux'
+        run: |
+          wails3 task common:generate:bindings
+          test -z "$(git status --porcelain frontend/bindings)"
 
       - name: Extract version from tag
         id: version
@@ -63,19 +69,19 @@ jobs:
       - name: Zip .app bundle with install instructions
         if: matrix.platform == 'macos'
         run: |
-          cd build/bin
+          cd bin
           cp ../../how_to_install.txt .
           zip -r ../../Contrails-macos.zip contrails.app how_to_install.txt
 
       - name: Zip Windows executable
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: Compress-Archive -Path build/bin/contrails.exe -DestinationPath Contrails-windows.zip
+        run: Compress-Archive -Path bin/contrails.exe -DestinationPath Contrails-windows.zip
 
       - name: Zip Linux binary
         if: matrix.platform == 'linux'
         run: |
-          cd build/bin
+          cd bin
           zip -r ../../Contrails-linux.zip contrails
 
       - name: Upload artifact

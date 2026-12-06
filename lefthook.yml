@@ -13,3 +13,12 @@ pre-commit:
     - name: go-test
       glob: "*.go"
       run: go test ./...
+
+    - name: wails3-bindings
+      glob: "*.go"
+      run: |
+        if ! command -v wails3 >/dev/null 2>&1; then
+          exit 0
+        fi
+        wails3 task common:generate:bindings
+        test -z "$(git status --porcelain frontend/bindings)"
