@@ -13,7 +13,8 @@ case "$BUMP" in
 esac
 
 # Get latest semver tag, default to v0.0.0
-LATEST=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo "v0.0.0")
+# (rc tags are skipped: "1-rc" is not a number for the patch increment)
+LATEST=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' 2>/dev/null || echo "v0.0.0")
 
 # Parse version components
 VERSION="${LATEST#v}"
