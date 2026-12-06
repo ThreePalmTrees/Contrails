@@ -285,29 +285,6 @@ export namespace copilotcli {
 
 }
 
-export namespace cursor {
-	
-	export class ScannedProject {
-	    workspacePath: string;
-	    displayName: string;
-	    composerCount: number;
-	    lastActivityAt: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ScannedProject(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.workspacePath = source["workspacePath"];
-	        this.displayName = source["displayName"];
-	        this.composerCount = source["composerCount"];
-	        this.lastActivityAt = source["lastActivityAt"];
-	    }
-	}
-
-}
-
 export namespace main {
 	
 	export class AgentSource {

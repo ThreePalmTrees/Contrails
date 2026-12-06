@@ -52,7 +52,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirsByType, exi
   const [claudeSearch, setClaudeSearch] = useState("");
   const [selectedClaude, setSelectedClaude] = useState<claudecode.ScannedProject | null>(null);
 
-  // Scanned-directory state, one entry per agent type (Cursor, OpenCode, later Codex)
+  // Scanned-directory state, one entry per agent type that scans for folders
   const [scanned, setScanned] = useState<Record<string, ScannedAgentState>>({});
 
   // Configure step

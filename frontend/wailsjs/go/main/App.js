@@ -26,10 +26,6 @@ export function BrowseCopilotCLIProjects() {
   return window['go']['main']['App']['BrowseCopilotCLIProjects']();
 }
 
-export function BrowseCursorProjects() {
-  return window['go']['main']['App']['BrowseCursorProjects']();
-}
-
 export function BrowseOpenCodeProjects() {
   return window['go']['main']['App']['BrowseOpenCodeProjects']();
 }

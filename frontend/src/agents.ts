@@ -1,11 +1,10 @@
 import type { CSSProperties } from "react";
 import { Project } from "./types";
-import { BrowseCodexProjects, BrowseCopilotCLIProjects, BrowseCursorProjects, BrowseOpenCodeProjects } from "../wailsjs/go/main/App";
-import { codex as codexModel, copilotcli as copilotcliModel, cursor as cursorModel, opencode as opencodeModel } from "../wailsjs/go/models";
+import { BrowseCodexProjects, BrowseCopilotCLIProjects, BrowseOpenCodeProjects } from "../wailsjs/go/main/App";
+import { codex as codexModel, copilotcli as copilotcliModel, opencode as opencodeModel } from "../wailsjs/go/models";
 import copilotLogo from "./assets/images/gh-copilot.png";
 import claudeLogo from "./assets/images/claude.png";
 import codexLogo from "./assets/images/codex.svg";
-import cursorLogo from "./assets/images/cursor.png";
 import opencodeLogo from "./assets/images/opencode.png";
 
 // ScannedDirectory is one project folder found by a scanner, in the shape the
@@ -18,16 +17,6 @@ export interface ScannedDirectory {
 }
 
 export type Scanner = () => Promise<ScannedDirectory[]>;
-
-const browseCursor: Scanner = async () => {
-  const projects = await BrowseCursorProjects();
-  return (projects ?? []).map((p: cursorModel.ScannedProject) => ({
-    directory: p.workspacePath,
-    displayName: p.displayName,
-    sessionCount: p.composerCount,
-    lastActivityAt: p.lastActivityAt,
-  }));
-};
 
 const browseOpenCode: Scanner = async () => {
   const projects = await BrowseOpenCodeProjects();
@@ -100,25 +89,6 @@ const claudecode = {
   switchLabel: null,
 } as const;
 
-const cursor = {
-  type: "cursor",
-  label: "Cursor",
-  logo: cursorLogo,
-  logoClass: null,
-  changeEvent: "cursor:changed",
-  scanner: browseCursor,
-  toggleAlt: null,
-  toggleLogo: { height: "34px", width: "34px", objectFit: "contain", borderRadius: "4px" },
-  summaryLogo: { height: "24px", width: "24px", objectFit: "contain", borderRadius: "4px" },
-  cardLogo: { height: "20px", width: "20px", objectFit: "contain", borderRadius: "4px" },
-  rowLogo: { height: "18px", width: "18px", objectFit: "contain", borderRadius: "4px" },
-  badgeLogo: { height: "18px", width: "18px", objectFit: "contain", borderRadius: "4px" },
-  note: "Cursor contrails might take up to 1 minute to appear",
-  logoTag: null,
-  group: null,
-  switchLabel: null,
-} as const;
-
 const opencode = {
   type: "opencode",
   label: "OpenCode",
@@ -176,7 +146,7 @@ const copilotcli = {
   switchLabel: "Copilot CLI",
 } as const;
 
-export const AGENTS = [vscode, claudecode, cursor, opencode, codex, copilotcli] as const;
+export const AGENTS = [vscode, claudecode, opencode, codex, copilotcli] as const;
 
 export type AgentType = (typeof AGENTS)[number]["type"];
 
