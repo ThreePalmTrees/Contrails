@@ -85,6 +85,11 @@ func openDirectory(dirPath, command string) error {
 	return exec.Command("cmd", "/c", command, dirPath).Start()
 }
 
+// canRunNextRelease reports whether this platform can run the next release.
+func canRunNextRelease() bool {
+	return true
+}
+
 // isPlatformAsset checks if a GitHub release asset name is for Windows.
 func isPlatformAsset(name string) bool {
 	name = strings.ToLower(name)

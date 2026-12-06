@@ -41,6 +41,9 @@ func CheckForUpdate() (*UpdateInfo, error) {
 	if Version == "dev" {
 		return nil, nil
 	}
+	if !canRunNextRelease() {
+		return nil, nil // This OS cannot run the next release
+	}
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Get(fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", GitHubRepo))
@@ -185,6 +188,16 @@ func isNewerVersion(latest, current string) bool {
 		}
 	}
 	return false
+}
+
+// supportsNextRelease reports whether the given macOS version can run the next
+// release, which requires macOS 12 or later. An empty version means the version
+// could not be determined, so updates are not blocked.
+func supportsNextRelease(osVersion string) bool {
+	if osVersion == "" {
+		return true
+	}
+	return parseSemver(osVersion)[0] >= 12
 }
 
 // parseSemver parses "1.2.3" into [1, 2, 3]. Returns [0,0,0] on failure.
