@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // vscodeWorkspaceStorageDir returns the default VS Code workspace storage directory.
@@ -70,16 +69,6 @@ func openDirectory(dirPath, command string) error {
 		shell = "/bin/sh"
 	}
 	return exec.Command(shell, "-ic", command+" "+shellescape(dirPath)).Start()
-}
-
-// canRunNextRelease reports whether this Mac can run the next release, which
-// requires macOS 12 or later. If the version cannot be read, updates are not blocked.
-func canRunNextRelease() bool {
-	version, err := syscall.Sysctl("kern.osproductversion")
-	if err != nil {
-		return true
-	}
-	return supportsNextRelease(version)
 }
 
 // isPlatformAsset checks if a GitHub release asset name is for macOS.
