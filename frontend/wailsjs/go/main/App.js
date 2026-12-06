@@ -22,6 +22,10 @@ export function BrowseCodexProjects() {
   return window['go']['main']['App']['BrowseCodexProjects']();
 }
 
+export function BrowseCopilotCLIProjects() {
+  return window['go']['main']['App']['BrowseCopilotCLIProjects']();
+}
+
 export function BrowseCursorProjects() {
   return window['go']['main']['App']['BrowseCursorProjects']();
 }

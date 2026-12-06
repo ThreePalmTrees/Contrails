@@ -33,11 +33,12 @@ const (
 	AgentSourceCursor     AgentSourceType = "cursor"
 	AgentSourceOpenCode   AgentSourceType = "opencode"
 	AgentSourceCodex      AgentSourceType = "codex"
+	AgentSourceCopilotCLI AgentSourceType = "copilotcli"
 )
 
 // AgentSource describes one agent data source attached to a project.
 type AgentSource struct {
-	Type     AgentSourceType `json:"type"`               // "vscode" | "claudecode" | "cursor" | "opencode" | "codex"
+	Type     AgentSourceType `json:"type"`               // "vscode" | "claudecode" | "cursor" | "opencode" | "codex" | "copilotcli"
 	WatchDir string          `json:"watchDir,omitempty"` // VS Code: chatSessions/ dir; Claude Code: empty (signal-based); Cursor/OpenCode/Codex: workspace directory
 }
 
@@ -95,7 +96,7 @@ type FileProcessedEvent struct {
 type ChatFileInfo struct {
 	FileName        string `json:"fileName"`
 	FilePath        string `json:"filePath"`
-	SourceType      string `json:"sourceType"` // "vscode" | "claudecode" | "cursor" | "opencode" | "codex"
+	SourceType      string `json:"sourceType"` // "vscode" | "claudecode" | "cursor" | "opencode" | "codex" | "copilotcli"
 	Parsed          bool   `json:"parsed"`
 	PartiallyParsed bool   `json:"partiallyParsed"`
 	Title           string `json:"title"`

@@ -3,6 +3,7 @@
 import {main} from '../models';
 import {claudecode} from '../models';
 import {codex} from '../models';
+import {copilotcli} from '../models';
 import {cursor} from '../models';
 import {opencode} from '../models';
 import {agent} from '../models';
@@ -16,6 +17,8 @@ export function AssignCategory(arg1:string,arg2:string,arg3:string):Promise<void
 export function BrowseClaudeCodeProjects():Promise<Array<claudecode.ScannedProject>>;
 
 export function BrowseCodexProjects():Promise<Array<codex.ScannedProject>>;
+
+export function BrowseCopilotCLIProjects():Promise<Array<copilotcli.ScannedProject>>;
 
 export function BrowseCursorProjects():Promise<Array<cursor.ScannedProject>>;
 

@@ -16,6 +16,7 @@ import (
 	"contrails/agent"
 	"contrails/agent/claudecode"
 	"contrails/agent/codex"
+	"contrails/agent/copilotcli"
 	"contrails/agent/cursor"
 	"contrails/agent/opencode"
 	"contrails/agent/vscode"
@@ -67,14 +68,33 @@ func (app *App) registerStoreDrivers() {
 	if err != nil {
 		logWarningf(app.logger, "Codex: cannot resolve store: %v", err)
 	} else {
-		seenFile := ""
-		if projectsPath, pathErr := app.projectsFilePath(); pathErr != nil {
+		seenFile, pathErr := app.seenFilePath("codex-seen.json")
+		if pathErr != nil {
 			logWarningf(app.logger, "Codex: cannot resolve config directory: %v", pathErr)
-		} else {
-			seenFile = filepath.Join(filepath.Dir(projectsPath), "codex-seen.json")
 		}
 		app.drivers[AgentSourceCodex] = codex.NewDriver(store, seenFile, app, app.logger)
 	}
+
+	copilotStore, err := copilotcli.DefaultStore()
+	if err != nil {
+		logWarningf(app.logger, "Copilot CLI: cannot resolve store: %v", err)
+	} else {
+		seenFile, pathErr := app.seenFilePath("copilotcli-seen.json")
+		if pathErr != nil {
+			logWarningf(app.logger, "Copilot CLI: cannot resolve config directory: %v", pathErr)
+		}
+		app.drivers[AgentSourceCopilotCLI] = copilotcli.NewDriver(copilotStore, seenFile, app, app.logger)
+	}
+}
+
+// seenFilePath returns the path of a driver's seen-session file beside the
+// projects file, or "" when the config directory cannot be resolved.
+func (app *App) seenFilePath(name string) (string, error) {
+	projectsPath, err := app.projectsFilePath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(projectsPath), name), nil
 }
 
 // startup is called when the app starts
@@ -901,7 +921,7 @@ func (app *App) GetVersion() string {
 }
 
 // ProcessSingleFile processes a single chat session file.
-// sourceType must be "vscode", "claudecode", "cursor", "opencode", or "codex".
+// sourceType must be "vscode", "claudecode", "cursor", "opencode", "codex", or "copilotcli".
 func (app *App) ProcessSingleFile(filePath, sourceType, outputDir string) (string, error) {
 	result, _, err := app.processFileWithSource(filePath, sourceType, outputDir)
 	return result, err
@@ -1069,7 +1089,7 @@ func (app *App) parserFor(sourceType string) agent.SessionParser {
 }
 
 // processFileWithSource parses and writes a session using the parser of the
-// driver registered for sourceType ("vscode", "claudecode", "cursor", "opencode", or "codex").
+// driver registered for sourceType ("vscode", "claudecode", "cursor", "opencode", "codex", or "copilotcli").
 func (app *App) processFileWithSource(filePath, sourceType, outputDir string) (string, time.Duration, error) {
 	start := time.Now()
 
@@ -1881,6 +1901,22 @@ func (app *App) BrowseCodexProjects() ([]codex.ScannedProject, error) {
 		return nil, fmt.Errorf("codex driver is not a Codex driver")
 	}
 	return codexDriver.BrowseProjects()
+}
+
+// --- Copilot CLI Integration ---
+
+// BrowseCopilotCLIProjects scans the Copilot CLI store for working
+// directories that have at least one session.
+func (app *App) BrowseCopilotCLIProjects() ([]copilotcli.ScannedProject, error) {
+	driver, ok := app.drivers[AgentSourceCopilotCLI]
+	if !ok || driver == nil {
+		return nil, fmt.Errorf("copilotcli driver is not registered")
+	}
+	copilotDriver, ok := driver.(*copilotcli.Driver)
+	if !ok {
+		return nil, fmt.Errorf("copilotcli driver is not a Copilot CLI driver")
+	}
+	return copilotDriver.BrowseProjects()
 }
 
 // ProcessAllSessions iterates every source attached to a project and
