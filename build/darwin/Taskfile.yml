@@ -95,6 +95,9 @@ tasks:
       - task: build:universal
     cmds:
       - task: create:app:bundle
+      # The bundle holds its own copy. Go refuses to overwrite a universal
+      # binary, so leaving it at bin/contrails would break the next dev build.
+      - rm -f "{{.BIN_DIR}}/{{.APP_NAME}}"
 
   create:app:bundle:
     summary: Creates an `.app` bundle
