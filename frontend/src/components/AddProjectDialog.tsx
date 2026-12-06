@@ -10,7 +10,7 @@ import {
   GetWorkspaceStoragePath,
 } from "../../wailsjs/go/main/App";
 import { claudecode } from "../../wailsjs/go/models";
-import { AGENT_GROUPS, AGENTS, AgentType, CLAUDECODE_AGENT, SCANNED_AGENTS, ScannedAgent, ScannedDirectory, TOGGLES, VSCODE_AGENT, defaultEditTab, getAgentWatchDir, tabFor } from "../agents";
+import { AGENT_GROUPS, AGENTS, AgentType, CLAUDECODE_AGENT, SCANNED_AGENTS, ScannedAgent, ScannedDirectory, TOGGLES, VSCODE_AGENT, defaultEditTab, getAgentWatchDir, groupMembers, tabFor } from "../agents";
 import { AgentLogo } from "./AgentLogo";
 import { ScannedDirectoryTab, shortenPath } from "./ScannedDirectoryTab";
 
@@ -298,7 +298,7 @@ export function AddProjectDialog({ onAdd, onCancel, existingWatchDirsByType, exi
   const activeMember = (toggleId: string): AgentType => {
     const group = AGENT_GROUPS.find((candidate) => candidate.id === toggleId);
     if (!group) return toggleId as AgentType;
-    const members = AGENTS.filter((agent) => agent.group === group.id).map((agent) => agent.type);
+    const members = groupMembers(group.id);
     const stored = groupMember[toggleId];
     if (stored && members.includes(stored)) return stored;
     return members.find((member) => selectionFor(member) !== null) ?? members[0];

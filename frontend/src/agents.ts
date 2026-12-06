@@ -213,6 +213,14 @@ export interface AgentGroup {
   logoClass: string | null;
   toggleLogo: CSSProperties;
   toggleAlt: string | null;
+  // members is the switch order. It is independent of AGENTS order, which
+  // still decides the toggle row and the saved source order.
+  members: AgentType[];
+}
+
+// groupMembers returns a group's sources in the order its switch shows them.
+export function groupMembers(groupId: string): AgentType[] {
+  return AGENT_GROUPS.find((group) => group.id === groupId)?.members ?? [];
 }
 
 // AGENT_GROUPS lists the toggles that group several sources. An agent joins a
@@ -225,6 +233,7 @@ export const AGENT_GROUPS: AgentGroup[] = [
     logoClass: "icon-invert",
     toggleLogo: { height: "38px", width: "38px", objectFit: "contain" },
     toggleAlt: "GitHub Copilot",
+    members: [copilotcli.type, vscode.type],
   },
 ];
 
@@ -256,7 +265,7 @@ export const TOGGLES: AgentToggle[] = (() => {
         logoClass: group.logoClass,
         toggleLogo: group.toggleLogo,
         toggleAlt: group.toggleAlt,
-        members: AGENTS.filter((member) => member.group === group.id).map((member) => member.type),
+        members: groupMembers(group.id),
       });
       continue;
     }
@@ -290,16 +299,15 @@ export function tabFor(sourceType: AgentType): AgentTabTarget {
 }
 
 // defaultEditTab is the tab the edit dialog opens on: a VS Code-only project
-// opens Claude Code, and any other single source opens VS Code. When the tab
-// is a group, it prefers the member the project does not have yet.
+// opens Claude Code, and any other single source opens VS Code or its group.
+// For a group, it prefers the first member in switch order that the project
+// does not have yet.
 export function defaultEditTab(configured: AgentType[]): AgentType | null {
   if (configured.length !== 1) return null;
   const chosen = configured[0] === VSCODE_AGENT.type ? CLAUDECODE_AGENT.type : VSCODE_AGENT.type;
   const agent = AGENTS.find((candidate) => candidate.type === chosen);
   if (agent && agent.group !== null) {
-    const missing = AGENTS
-      .filter((member) => member.group === agent.group && !configured.includes(member.type))
-      .map((member) => member.type);
+    const missing = groupMembers(agent.group).filter((member) => !configured.includes(member));
     if (missing.length > 0) return missing[0];
   }
   return chosen;
