@@ -126,6 +126,11 @@
   dependencies:
     "@rolldown/pluginutils" "^1.1.1"
 
+"@wailsio/runtime@3.1.0":
+  version "3.1.0"
+  resolved "https://registry.yarnpkg.com/@wailsio/runtime/-/runtime-3.1.0.tgz#58f0739518df3d5af8f2261bcf7b4912ac0ed96c"
+  integrity sha512-noEAedvRyO8TLCrqhGwzrp+mbMxAIDa2rYmdJQOzvJV9MxgaZeXAJGNBiMiKMTSSy4ESOtQi4VH/5heSzi6ZmA==
+
 csstype@^3.2.2:
   version "3.2.3"
   resolved "https://registry.yarnpkg.com/csstype/-/csstype-3.2.3.tgz#ec48c0f3e993e50648c86da559e2610995cf989a"
