@@ -93,15 +93,12 @@ func (app *App) seenFilePath(name string) (string, error) {
 	return filepath.Join(filepath.Dir(projectsPath), name), nil
 }
 
-// startup is called when the app starts. It wires the production Wails
-// implementations and hands control to start.
-func (app *App) startup(ctx context.Context) {
-	// Wire production Wails implementations
-	app.logger = &WailsLogger{ctx: ctx}
-	app.emitter = &WailsEventEmitter{ctx: ctx}
-	app.dialogOpener = &WailsDialogOpener{ctx: ctx}
-
-	app.start(ctx)
+// useRuntime wires the production logger, event emitter and dialog opener.
+// It is called by main before the Wails application runs.
+func (app *App) useRuntime(logger Logger, emitter EventEmitter, dialogs DialogOpener) {
+	app.logger = logger
+	app.emitter = emitter
+	app.dialogOpener = dialogs
 }
 
 // start runs the application after the logger, emitter and dialog opener
@@ -219,11 +216,6 @@ func (app *App) start(ctx context.Context) {
 	}()
 }
 
-// shutdown is called when the app is closing.
-func (app *App) shutdown(ctx context.Context) {
-	app.stop()
-}
-
 // stop waits for background work and shuts down the watchers.
 func (app *App) stop() {
 	// Guidelines: Don't fire-and-forget goroutines — wait for background work (go-style-guide.md)
@@ -251,6 +243,9 @@ var _ agent.ChangeHandler = (*App)(nil)
 // FindProject matches a working directory to a registered project.
 // It checks for exact match on WorkspacePath, then prefix match (the cwd
 // may be a subdirectory of the workspace).
+// It satisfies claudecode.SignalHandler.
+//
+//wails:ignore
 func (app *App) FindProject(workingDirectory string) (projectID, outputDir string, found bool) {
 	projects, err := app.GetProjects()
 	if err != nil {
@@ -276,6 +271,9 @@ func (app *App) FindProject(workingDirectory string) (projectID, outputDir strin
 
 // WriteContrail writes the parsed session as a markdown file and returns
 // the output path. Delegates to the shared WriteParsedSession function.
+// It satisfies claudecode.SignalHandler.
+//
+//wails:ignore
 func (app *App) WriteContrail(session *agent.ParsedSession, outputDir string) (string, error) {
 	agent.ApplyContrailFilters(session, app.getContrailFilters())
 	path, err := agent.WriteParsedSession(session, outputDir)
@@ -286,6 +284,9 @@ func (app *App) WriteContrail(session *agent.ParsedSession, outputDir string) (s
 }
 
 // IsChatIgnored returns true if the chat file is in the project's ignored list.
+// It satisfies claudecode.SignalHandler.
+//
+//wails:ignore
 func (app *App) IsChatIgnored(projectID, filePath string) bool {
 	projects, err := app.GetProjects()
 	if err != nil {
@@ -305,6 +306,9 @@ func (app *App) IsChatIgnored(projectID, filePath string) bool {
 
 // EmitWatcherEvent notifies the frontend that a contrail file was
 // created, modified, or removed.
+// It satisfies claudecode.SignalHandler.
+//
+//wails:ignore
 func (app *App) EmitWatcherEvent(projectID, fileName, eventType string) {
 	emitWatcherEvent(app.emitter, WatcherEvent{
 		ProjectID: projectID,
@@ -314,6 +318,9 @@ func (app *App) EmitWatcherEvent(projectID, fileName, eventType string) {
 }
 
 // EmitFileProcessed notifies the frontend that a source file was processed.
+// It satisfies claudecode.SignalHandler.
+//
+//wails:ignore
 func (app *App) EmitFileProcessed(projectID, fileName string) {
 	emitFileProcessed(app.emitter, FileProcessedEvent{
 		ProjectID: projectID,
@@ -322,6 +329,9 @@ func (app *App) EmitFileProcessed(projectID, fileName string) {
 }
 
 // SaveClaudeDebugFiles returns whether debug file saving is enabled in settings.
+// It satisfies claudecode.SignalHandler.
+//
+//wails:ignore
 func (app *App) SaveClaudeDebugFiles() bool {
 	settings, err := app.loadSettings()
 	if err != nil {
@@ -391,7 +401,10 @@ func (app *App) GetProjects() ([]Project, error) {
 	return projects, nil
 }
 
-// SaveProjects persists the projects list
+// SaveProjects persists the projects list.
+// It is called only from Go.
+//
+//wails:ignore
 func (app *App) SaveProjects(projects []Project) error {
 	data, err := json.MarshalIndent(projects, "", "  ")
 	if err != nil {
@@ -556,7 +569,10 @@ func (app *App) RemoveProject(projectID string) error {
 
 // --- File/Directory Selection ---
 
-// SelectChatSessionsDir opens a native directory picker
+// SelectChatSessionsDir opens a native directory picker.
+// It is called only from Go tests.
+//
+//wails:ignore
 func (app *App) SelectChatSessionsDir() (string, error) {
 	result, err := app.dialogOpener.OpenDirectoryDialog(DirectoryDialogOptions{
 		Title:            "Select chatSessions directory",
@@ -1150,6 +1166,9 @@ func (app *App) processFileReturn(filePath, outputDir string) (string, time.Dura
 // HealContrailNames scans the output directory for .md files that use session IDs
 // as filenames and re-processes the corresponding chat session JSON files so that
 // any available customTitle is picked up and the file is renamed accordingly.
+// It is called only from Go.
+//
+//wails:ignore
 func (app *App) HealContrailNames(watchDir, outputDir string) (int, error) {
 	entries, err := os.ReadDir(outputDir)
 	if err != nil {
@@ -1712,6 +1731,9 @@ func (app *App) ReadExistingContrail(fileName, outputDir string) (string, error)
 
 // ProcessModifiedSince processes files modified after the project's lastProcessed.
 // Used for startup scan and resume-after-pause. Emits progress and file-processed events.
+// It is called only from Go.
+//
+//wails:ignore
 func (app *App) ProcessModifiedSince(projectID, watchDir, outputDir string) (int, error) {
 	projects, err := app.GetProjects()
 	if err != nil {
@@ -1816,6 +1838,8 @@ func (app *App) BrowseClaudeCodeProjects() ([]claudecode.ScannedProject, error) 
 //
 // This method satisfies the agent.ChangeHandler interface.
 // Guidelines: Don't fire-and-forget goroutines — track with WaitGroup (go-style-guide.md)
+//
+//wails:ignore
 func (app *App) OnSourceChanged(sourceType string) {
 	driver, ok := app.drivers[AgentSourceType(sourceType)]
 	if !ok {

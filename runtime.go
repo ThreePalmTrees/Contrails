@@ -1,11 +1,9 @@
 package main
 
 import (
-	"context"
+	"log/slog"
 
 	"contrails/agent"
-
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // Logger is an alias to agent.Logger so the root package uses the same
@@ -30,44 +28,19 @@ type DialogOpener interface {
 	OpenDirectoryDialog(options DirectoryDialogOptions) (string, error)
 }
 
-// --- Production implementations (backed by Wails runtime) ---
+// --- Production implementation ---
 
-// WailsLogger forwards log calls to the Wails runtime.
+// slogLogger adapts a *slog.Logger to the Logger port.
 // Style: Verify Interface Compliance (go-style-guide.md)
-var _ Logger = (*WailsLogger)(nil)
+var _ Logger = (*slogLogger)(nil)
 
-type WailsLogger struct {
-	ctx context.Context
+type slogLogger struct {
+	logger *slog.Logger
 }
 
-func (l *WailsLogger) Info(msg string)    { wailsRuntime.LogInfo(l.ctx, msg) }
-func (l *WailsLogger) Warning(msg string) { wailsRuntime.LogWarning(l.ctx, msg) }
-func (l *WailsLogger) Error(msg string)   { wailsRuntime.LogError(l.ctx, msg) }
-
-// WailsEventEmitter forwards event emission to the Wails runtime.
-var _ EventEmitter = (*WailsEventEmitter)(nil)
-
-type WailsEventEmitter struct {
-	ctx context.Context
-}
-
-func (e *WailsEventEmitter) Emit(eventName string, data ...interface{}) {
-	wailsRuntime.EventsEmit(e.ctx, eventName, data...)
-}
-
-// WailsDialogOpener forwards dialog calls to the Wails runtime.
-var _ DialogOpener = (*WailsDialogOpener)(nil)
-
-type WailsDialogOpener struct {
-	ctx context.Context
-}
-
-func (d *WailsDialogOpener) OpenDirectoryDialog(options DirectoryDialogOptions) (string, error) {
-	return wailsRuntime.OpenDirectoryDialog(d.ctx, wailsRuntime.OpenDialogOptions{
-		Title:            options.Title,
-		DefaultDirectory: options.DefaultDirectory,
-	})
-}
+func (l *slogLogger) Info(msg string)    { l.logger.Info(msg) }
+func (l *slogLogger) Warning(msg string) { l.logger.Warn(msg) }
+func (l *slogLogger) Error(msg string)   { l.logger.Error(msg) }
 
 // --- No-op implementations (for tests and headless usage) ---
 
