@@ -14,6 +14,7 @@ func TestSupportsNextRelease(t *testing.T) {
 		{"15.1", true},
 		{"26.0", true},
 		{"", true},
+		{"unknown", true},
 	}
 
 	for _, tt := range tests {

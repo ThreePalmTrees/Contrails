@@ -191,13 +191,11 @@ func isNewerVersion(latest, current string) bool {
 }
 
 // supportsNextRelease reports whether the given macOS version can run the next
-// release, which requires macOS 12 or later. An empty version means the version
-// could not be determined, so updates are not blocked.
+// release, which requires macOS 12 or later. A version that cannot be read
+// (empty or unparseable, major 0) does not block updates.
 func supportsNextRelease(osVersion string) bool {
-	if osVersion == "" {
-		return true
-	}
-	return parseSemver(osVersion)[0] >= 12
+	major := parseSemver(osVersion)[0]
+	return major == 0 || major >= 12
 }
 
 // parseSemver parses "1.2.3" into [1, 2, 3]. Returns [0,0,0] on failure.
