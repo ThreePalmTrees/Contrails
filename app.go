@@ -35,8 +35,8 @@ type App struct {
 	dialogOpener   DialogOpener
 	analytics      *Analytics
 	drivers        map[AgentSourceType]agent.AgentDriver // source type → driver
-	configDir      string           // override for testing; empty = os.UserConfigDir()
-	lastFileHashes map[string]string // filePath → content hash at last processing
+	configDir      string                                // override for testing; empty = os.UserConfigDir()
+	lastFileHashes map[string]string                     // filePath → content hash at last processing
 	// Guidelines: Don't fire-and-forget goroutines (go-style-guide.md)
 	// Style: Descriptive Naming (go-style-guide.md)
 	waitGroup sync.WaitGroup
@@ -48,9 +48,9 @@ type App struct {
 // are wired in during startup.
 func NewApp() *App {
 	return &App{
-		logger:        &NoopLogger{},
-		emitter:       &NoopEmitter{},
-		drivers:       make(map[AgentSourceType]agent.AgentDriver),
+		logger:         &NoopLogger{},
+		emitter:        &NoopEmitter{},
+		drivers:        make(map[AgentSourceType]agent.AgentDriver),
 		lastFileHashes: make(map[string]string),
 	}
 }
@@ -701,7 +701,6 @@ func (s AppSettings) contrailFilters() agent.ContrailFilters {
 	}
 }
 
-
 func (app *App) settingsFilePath() (string, error) {
 	baseDir := app.configDir
 	if baseDir == "" {
@@ -1296,7 +1295,6 @@ func (app *App) ValidateOutputDir(dirPath string) string {
 	return ""
 }
 
-
 // ListChatFiles returns all source chat session files for a project with their
 // parsed status. A file is considered parsed if any .md file in the output
 // directory contains the file's session ID in its first 512 bytes.
@@ -1703,7 +1701,6 @@ func (app *App) ReadExistingContrail(fileName, outputDir string) (string, error)
 
 	return "", nil
 }
-
 
 // ProcessModifiedSince processes files modified after the project's lastProcessed.
 // Used for startup scan and resume-after-pause. Emits progress and file-processed events.
