@@ -2,7 +2,6 @@ package main
 
 import (
 	"contrails/agent/claudecode"
-	"contrails/agent/cursor"
 	"contrails/agent/opencode"
 	"database/sql"
 	"encoding/json"
@@ -23,94 +22,21 @@ const (
 	vscodeKnownMessage     = "Hi there! How can I help?"
 	claudeCodeKnownMessage = "The project contains the following files:"
 
-	cursorTitle          = "Cursor characterization session"
-	cursorUserMessage    = "Cursor characterization user prompt"
-	cursorAssistantReply = "Cursor characterization assistant reply"
-
 	openCodeTitle          = "OpenCode characterization session"
 	openCodeUserMessage    = "OpenCode characterization user prompt"
 	openCodeAssistantReply = "OpenCode characterization assistant reply"
 )
 
 // newCharacterizationApp builds an App with the existing test helpers' VS Code
-// driver plus the Claude Code, Cursor and OpenCode drivers, so a PreviewChatFile
-// or ProcessSingleFile that asks the driver map for a parser finds every one.
+// driver plus the Claude Code and OpenCode drivers, so a PreviewChatFile or
+// ProcessSingleFile that asks the driver map for a parser finds every one.
 func newCharacterizationApp(t *testing.T) *App {
 	t.Helper()
 
 	app := newTestApp(t)
 	app.drivers[AgentSourceClaudeCode] = claudecode.NewDriver(nil, nil, nil, app.logger)
-	app.drivers[AgentSourceCursor] = cursor.NewDriver(app, app.logger)
 	app.drivers[AgentSourceOpenCode] = opencode.NewDriver(app, app.logger)
 	return app
-}
-
-// cursorCharacterizationApp builds an isolated Cursor database holding one
-// composer with one user turn and one assistant turn, and returns the App and
-// the composer id to pass as the file path.
-func cursorCharacterizationApp(t *testing.T) (*App, string) {
-	t.Helper()
-
-	app := newCharacterizationApp(t)
-
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home)
-	t.Setenv("APPDATA", home)
-
-	workspaceDir := filepath.Join(t.TempDir(), "workspace")
-	if err := os.MkdirAll(workspaceDir, 0755); err != nil {
-		t.Fatalf("create workspace: %v", err)
-	}
-
-	const (
-		composerID   = "cccccccc-0000-0000-0000-000000000001"
-		userBubbleID = "dddddddd-0000-0000-0000-000000000001"
-		aiBubbleID   = "dddddddd-0000-0000-0000-000000000002"
-	)
-
-	composerData, err := json.Marshal(map[string]any{
-		"composerId":    composerID,
-		"name":          cursorTitle,
-		"createdAt":     int64(1700000000000),
-		"lastUpdatedAt": int64(1700000001000),
-		"modelConfig":   map[string]string{"modelName": "cursor-test-model"},
-		"fullConversationHeadersOnly": []map[string]any{
-			{"bubbleId": userBubbleID, "type": 1},
-			{"bubbleId": aiBubbleID, "type": 2},
-		},
-	})
-	if err != nil {
-		t.Fatalf("marshal composer data: %v", err)
-	}
-	userBubble, err := json.Marshal(map[string]any{
-		"bubbleId":  userBubbleID,
-		"type":      1,
-		"createdAt": "2026-01-02T03:04:05.000Z",
-		"text":      cursorUserMessage,
-	})
-	if err != nil {
-		t.Fatalf("marshal user bubble: %v", err)
-	}
-	aiBubble, err := json.Marshal(map[string]any{
-		"bubbleId":  aiBubbleID,
-		"type":      2,
-		"createdAt": "2026-01-02T03:04:06.000Z",
-		"text":      cursorAssistantReply,
-	})
-	if err != nil {
-		t.Fatalf("marshal AI bubble: %v", err)
-	}
-
-	buildCursorStorage(t, cursorUserDir(home), workspaceDir,
-		[]cursorComposerRow{{ComposerID: composerID, Name: cursorTitle, CreatedAt: 1700000000000, LastUpdatedAt: 1700000001000}},
-		map[string]string{
-			"composerData:" + composerID:                  string(composerData),
-			"bubbleId:" + composerID + ":" + userBubbleID: string(userBubble),
-			"bubbleId:" + composerID + ":" + aiBubbleID:   string(aiBubble),
-		})
-
-	return app, composerID
 }
 
 // openCodeCharacterizationApp builds an isolated OpenCode database holding one
@@ -233,18 +159,6 @@ func TestPreviewChatFile_ClaudeCode(t *testing.T) {
 	assertContains(t, preview, "- **Agent:** Claude Code", "Claude Code preview")
 }
 
-func TestPreviewChatFile_Cursor(t *testing.T) {
-	app, composerID := cursorCharacterizationApp(t)
-
-	preview, err := app.PreviewChatFile(composerID, "cursor")
-	if err != nil {
-		t.Fatalf("PreviewChatFile: %v", err)
-	}
-	assertContains(t, preview, cursorUserMessage, "Cursor preview")
-	assertContains(t, preview, cursorAssistantReply, "Cursor preview")
-	assertContains(t, preview, "- **Agent:** Cursor", "Cursor preview")
-}
-
 func TestPreviewChatFile_OpenCode(t *testing.T) {
 	app, sessionID := openCodeCharacterizationApp(t)
 
@@ -292,17 +206,6 @@ func TestProcessSingleFile_ClaudeCode(t *testing.T) {
 		t.Fatalf("ProcessSingleFile: %v", err)
 	}
 	assertWrittenContrail(t, outputPath, claudeCodeKnownMessage)
-}
-
-func TestProcessSingleFile_Cursor(t *testing.T) {
-	app, composerID := cursorCharacterizationApp(t)
-
-	outputPath, err := app.ProcessSingleFile(composerID, "cursor", t.TempDir())
-	if err != nil {
-		t.Fatalf("ProcessSingleFile: %v", err)
-	}
-	assertWrittenContrail(t, outputPath, cursorUserMessage)
-	assertContains(t, filepath.Base(outputPath), cursorTitle, "written contrail filename")
 }
 
 func TestProcessSingleFile_OpenCode(t *testing.T) {

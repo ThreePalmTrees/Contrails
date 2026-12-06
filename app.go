@@ -17,7 +17,6 @@ import (
 	"contrails/agent/claudecode"
 	"contrails/agent/codex"
 	"contrails/agent/copilotcli"
-	"contrails/agent/cursor"
 	"contrails/agent/opencode"
 	"contrails/agent/vscode"
 
@@ -61,7 +60,6 @@ func NewApp() *App {
 // registered before the watcher is created so preview and single-file
 // processing work for them even when startup returns early.
 func (app *App) registerStoreDrivers() {
-	app.drivers[AgentSourceCursor] = cursor.NewDriver(app, app.logger)
 	app.drivers[AgentSourceOpenCode] = opencode.NewDriver(app, app.logger)
 
 	store, err := codex.DefaultStore()
@@ -921,7 +919,7 @@ func (app *App) GetVersion() string {
 }
 
 // ProcessSingleFile processes a single chat session file.
-// sourceType must be "vscode", "claudecode", "cursor", "opencode", "codex", or "copilotcli".
+// sourceType must be "vscode", "claudecode", "opencode", "codex", or "copilotcli".
 func (app *App) ProcessSingleFile(filePath, sourceType, outputDir string) (string, error) {
 	result, _, err := app.processFileWithSource(filePath, sourceType, outputDir)
 	return result, err
@@ -1089,7 +1087,7 @@ func (app *App) parserFor(sourceType string) agent.SessionParser {
 }
 
 // processFileWithSource parses and writes a session using the parser of the
-// driver registered for sourceType ("vscode", "claudecode", "cursor", "opencode", "codex", or "copilotcli").
+// driver registered for sourceType ("vscode", "claudecode", "opencode", "codex", or "copilotcli").
 func (app *App) processFileWithSource(filePath, sourceType, outputDir string) (string, time.Duration, error) {
 	start := time.Now()
 
@@ -1807,17 +1805,8 @@ func (app *App) BrowseClaudeCodeProjects() ([]claudecode.ScannedProject, error) 
 	return claudecode.BrowseProjects()
 }
 
-// --- Cursor Integration ---
-
-// BrowseCursorProjects scans the Cursor state database for workspaces that
-// have at least one composer session with recorded file edits. Results are
-// sorted by most-recent activity first.
-func (app *App) BrowseCursorProjects() ([]cursor.ScannedProject, error) {
-	return cursor.BrowseProjects()
-}
-
-// OnSourceChanged is called by store-backed drivers (Cursor, OpenCode,
-// Codex) whenever their data store changes. It triggers incremental
+// OnSourceChanged is called by store-backed drivers (OpenCode, Codex)
+// whenever their data store changes. It triggers incremental
 // processing for every active project that has a source of sourceType.
 //
 // This method satisfies the agent.ChangeHandler interface.

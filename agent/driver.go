@@ -36,7 +36,7 @@ type ProcessCallbacks struct {
 type ChangeHandler interface {
 	// OnSourceChanged is called (from a background goroutine) whenever a
 	// write is detected on the agent's data store. sourceType is the
-	// agent's source type string (e.g. "cursor", "opencode"). The
+	// agent's source type string (e.g. "opencode", "codex"). The
 	// implementation is expected to be non-blocking or to manage its own
 	// goroutine lifetime.
 	OnSourceChanged(sourceType string)
@@ -60,7 +60,7 @@ type SessionCatalog interface {
 }
 
 // AgentDriver encapsulates agent-specific lifecycle behavior.
-// Each agent type (VS Code, Claude Code, Cursor, etc.) implements
+// Each agent type (VS Code, Claude Code, OpenCode, etc.) implements
 // this interface so that the application layer can manage projects
 // without agent-type-specific branching.
 //

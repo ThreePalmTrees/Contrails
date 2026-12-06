@@ -30,7 +30,6 @@ type AgentSourceType string
 const (
 	AgentSourceVSCode     AgentSourceType = "vscode"
 	AgentSourceClaudeCode AgentSourceType = "claudecode"
-	AgentSourceCursor     AgentSourceType = "cursor"
 	AgentSourceOpenCode   AgentSourceType = "opencode"
 	AgentSourceCodex      AgentSourceType = "codex"
 	AgentSourceCopilotCLI AgentSourceType = "copilotcli"
@@ -38,8 +37,8 @@ const (
 
 // AgentSource describes one agent data source attached to a project.
 type AgentSource struct {
-	Type     AgentSourceType `json:"type"`               // "vscode" | "claudecode" | "cursor" | "opencode" | "codex" | "copilotcli"
-	WatchDir string          `json:"watchDir,omitempty"` // VS Code: chatSessions/ dir; Claude Code: empty (signal-based); Cursor/OpenCode/Codex: workspace directory
+	Type     AgentSourceType `json:"type"`               // "vscode" | "claudecode" | "opencode" | "codex" | "copilotcli"
+	WatchDir string          `json:"watchDir,omitempty"` // VS Code: chatSessions/ dir; Claude Code: empty (signal-based); OpenCode/Codex: workspace directory
 }
 
 // Category represents a user-defined category for organizing processed contrails.
@@ -96,7 +95,7 @@ type FileProcessedEvent struct {
 type ChatFileInfo struct {
 	FileName        string `json:"fileName"`
 	FilePath        string `json:"filePath"`
-	SourceType      string `json:"sourceType"` // "vscode" | "claudecode" | "cursor" | "opencode" | "codex" | "copilotcli"
+	SourceType      string `json:"sourceType"` // "vscode" | "claudecode" | "opencode" | "codex" | "copilotcli"
 	Parsed          bool   `json:"parsed"`
 	PartiallyParsed bool   `json:"partiallyParsed"`
 	Title           string `json:"title"`

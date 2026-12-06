@@ -789,12 +789,12 @@ func TestProcessAllSessions_NonexistentDir(t *testing.T) {
 func TestProcessAllSessions_ProcessesEverySource(t *testing.T) {
 	app, _, _ := newTestAppWithRecorders(t)
 	vscodeDriver := &recordingDriver{processAllCount: 3}
-	cursorDriver := &recordingDriver{processAllCount: 2}
+	openCodeDriver := &recordingDriver{processAllCount: 2}
 	app.drivers[AgentSourceVSCode] = vscodeDriver
-	app.drivers[AgentSourceCursor] = cursorDriver
+	app.drivers[AgentSourceOpenCode] = openCodeDriver
 
 	vscodeDir := t.TempDir()
-	cursorDir := t.TempDir()
+	openCodeDir := t.TempDir()
 	outputDir := t.TempDir()
 
 	app.AddProject(Project{
@@ -803,7 +803,7 @@ func TestProcessAllSessions_ProcessesEverySource(t *testing.T) {
 		OutputDir: outputDir,
 		Sources: []AgentSource{
 			{Type: AgentSourceVSCode, WatchDir: vscodeDir},
-			{Type: AgentSourceCursor, WatchDir: cursorDir},
+			{Type: AgentSourceOpenCode, WatchDir: openCodeDir},
 		},
 	})
 
@@ -822,11 +822,11 @@ func TestProcessAllSessions_ProcessesEverySource(t *testing.T) {
 		t.Errorf("VS Code ProcessAll called with %+v, want sourceDir %q outputDir %q", got, vscodeDir, outputDir)
 	}
 
-	if len(cursorDriver.processAllCalls) != 1 {
-		t.Fatalf("expected 1 Cursor ProcessAll call, got %d", len(cursorDriver.processAllCalls))
+	if len(openCodeDriver.processAllCalls) != 1 {
+		t.Fatalf("expected 1 OpenCode ProcessAll call, got %d", len(openCodeDriver.processAllCalls))
 	}
-	if got := cursorDriver.processAllCalls[0]; got.sourceDir != cursorDir || got.outputDir != outputDir {
-		t.Errorf("Cursor ProcessAll called with %+v, want sourceDir %q outputDir %q", got, cursorDir, outputDir)
+	if got := openCodeDriver.processAllCalls[0]; got.sourceDir != openCodeDir || got.outputDir != outputDir {
+		t.Errorf("OpenCode ProcessAll called with %+v, want sourceDir %q outputDir %q", got, openCodeDir, outputDir)
 	}
 }
 
@@ -858,9 +858,9 @@ func TestProcessAllSessions_LegacyWatchDirUsesVSCode(t *testing.T) {
 
 func TestProcessAllSessions_FailingSourceDoesNotStopOthers(t *testing.T) {
 	app, _, _ := newTestAppWithRecorders(t)
-	failingDriver := &recordingDriver{processAllErr: errors.New("cursor unavailable")}
+	failingDriver := &recordingDriver{processAllErr: errors.New("codex unavailable")}
 	workingDriver := &recordingDriver{processAllCount: 4}
-	app.drivers[AgentSourceCursor] = failingDriver
+	app.drivers[AgentSourceCodex] = failingDriver
 	app.drivers[AgentSourceOpenCode] = workingDriver
 
 	outputDir := t.TempDir()
@@ -870,7 +870,7 @@ func TestProcessAllSessions_FailingSourceDoesNotStopOthers(t *testing.T) {
 		Name:      "Test",
 		OutputDir: outputDir,
 		Sources: []AgentSource{
-			{Type: AgentSourceCursor, WatchDir: t.TempDir()},
+			{Type: AgentSourceCodex, WatchDir: t.TempDir()},
 			{Type: AgentSourceOpenCode, WatchDir: t.TempDir()},
 		},
 	})
@@ -879,7 +879,7 @@ func TestProcessAllSessions_FailingSourceDoesNotStopOthers(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error from failing source")
 	}
-	if !strings.Contains(err.Error(), "cursor") || !strings.Contains(err.Error(), "cursor unavailable") {
+	if !strings.Contains(err.Error(), "codex") || !strings.Contains(err.Error(), "codex unavailable") {
 		t.Errorf("expected error naming the failing source, got %q", err)
 	}
 	if count != 4 {
@@ -887,6 +887,40 @@ func TestProcessAllSessions_FailingSourceDoesNotStopOthers(t *testing.T) {
 	}
 	if len(workingDriver.processAllCalls) != 1 {
 		t.Errorf("expected the working source to be processed, got %d calls", len(workingDriver.processAllCalls))
+	}
+}
+
+func TestProcessAllSessions_SkipsStaleCursorSource(t *testing.T) {
+	app := newTestApp(t)
+	openCodeDriver := &recordingDriver{processAllCount: 2}
+	app.drivers[AgentSourceOpenCode] = openCodeDriver
+
+	openCodeDir := t.TempDir()
+	outputDir := t.TempDir()
+
+	// "cursor" is saved data written by an older version; no driver serves it.
+	app.AddProject(Project{
+		ID:        "proj-1",
+		Name:      "Test",
+		OutputDir: outputDir,
+		Sources: []AgentSource{
+			{Type: "cursor", WatchDir: t.TempDir()},
+			{Type: AgentSourceOpenCode, WatchDir: openCodeDir},
+		},
+	})
+
+	count, err := app.ProcessAllSessions("proj-1")
+	if err != nil {
+		t.Fatalf("unexpected error for a source with no driver: %v", err)
+	}
+	if count != 2 {
+		t.Errorf("expected 2 sessions from the OpenCode source, got %d", count)
+	}
+	if len(openCodeDriver.processAllCalls) != 1 {
+		t.Fatalf("expected 1 OpenCode ProcessAll call, got %d", len(openCodeDriver.processAllCalls))
+	}
+	if got := openCodeDriver.processAllCalls[0]; got.sourceDir != openCodeDir || got.outputDir != outputDir {
+		t.Errorf("OpenCode ProcessAll called with %+v, want sourceDir %q outputDir %q", got, openCodeDir, outputDir)
 	}
 }
 
@@ -1502,7 +1536,7 @@ func TestListChatFiles_SessionCatalog(t *testing.T) {
 			want: []ChatFileInfo{{
 				FileName:      "session-1",
 				FilePath:      "session-1",
-				SourceType:    string(AgentSourceCursor),
+				SourceType:    string(AgentSourceCodex),
 				Title:         "Catalog session",
 				LastMessageAt: agent.FormatTimestamp(activity),
 				CreatedAt:     1700000000000,
@@ -1515,7 +1549,7 @@ func TestListChatFiles_SessionCatalog(t *testing.T) {
 			want: []ChatFileInfo{{
 				FileName:      "session-parsed",
 				FilePath:      "session-parsed",
-				SourceType:    string(AgentSourceCursor),
+				SourceType:    string(AgentSourceCodex),
 				Parsed:        true,
 				Title:         "Parsed session",
 				LastMessageAt: agent.FormatTimestamp(activity),
@@ -1530,7 +1564,7 @@ func TestListChatFiles_SessionCatalog(t *testing.T) {
 			want: []ChatFileInfo{{
 				FileName:        "session-partial",
 				FilePath:        "session-partial",
-				SourceType:      string(AgentSourceCursor),
+				SourceType:      string(AgentSourceCodex),
 				PartiallyParsed: true,
 				Title:           "Partial session",
 				LastMessageAt:   agent.FormatTimestamp(activity),
@@ -1550,7 +1584,7 @@ func TestListChatFiles_SessionCatalog(t *testing.T) {
 				{
 					FileName:      "session-ignored",
 					FilePath:      "session-ignored",
-					SourceType:    string(AgentSourceCursor),
+					SourceType:    string(AgentSourceCodex),
 					Title:         "Ignored session",
 					LastMessageAt: agent.FormatTimestamp(activity),
 					CreatedAt:     1700000000000,
@@ -1559,7 +1593,7 @@ func TestListChatFiles_SessionCatalog(t *testing.T) {
 				{
 					FileName:      "session-categorized",
 					FilePath:      "session-categorized",
-					SourceType:    string(AgentSourceCursor),
+					SourceType:    string(AgentSourceCodex),
 					Title:         "Categorized session",
 					LastMessageAt: agent.FormatTimestamp(activity),
 					CreatedAt:     1700000000000,
@@ -1585,7 +1619,7 @@ func TestListChatFiles_SessionCatalog(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app := newTestApp(t)
-			app.drivers[AgentSourceCursor] = &stubCatalogDriver{sessions: tt.sessions, listErr: tt.listErr}
+			app.drivers[AgentSourceCodex] = &stubCatalogDriver{sessions: tt.sessions, listErr: tt.listErr}
 			app.drivers[AgentSourceOpenCode] = &stubCatalogDriver{sessions: tt.otherSessions}
 
 			outputDir := t.TempDir()
@@ -1599,7 +1633,7 @@ func TestListChatFiles_SessionCatalog(t *testing.T) {
 				OutputDir: outputDir,
 				Active:    true,
 				Sources: []AgentSource{
-					{Type: AgentSourceCursor, WatchDir: t.TempDir()},
+					{Type: AgentSourceCodex, WatchDir: t.TempDir()},
 					{Type: AgentSourceOpenCode, WatchDir: t.TempDir()},
 				},
 				IgnoredChats:   tt.ignored,
@@ -1628,15 +1662,9 @@ func TestAppOnSourceChanged(t *testing.T) {
 		registerDriver bool
 	}{
 		{
-			name:           "cursor",
-			sourceType:     AgentSourceCursor,
-			foreignType:    AgentSourceOpenCode,
-			registerDriver: true,
-		},
-		{
 			name:           "opencode",
 			sourceType:     AgentSourceOpenCode,
-			foreignType:    AgentSourceCursor,
+			foreignType:    AgentSourceCodex,
 			registerDriver: true,
 		},
 		{
@@ -1647,7 +1675,7 @@ func TestAppOnSourceChanged(t *testing.T) {
 		},
 		{
 			name:           "no driver registered",
-			sourceType:     AgentSourceCursor,
+			sourceType:     AgentSourceCodex,
 			foreignType:    AgentSourceOpenCode,
 			registerDriver: false,
 		},
