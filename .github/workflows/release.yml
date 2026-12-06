@@ -70,8 +70,8 @@ jobs:
         if: matrix.platform == 'macos'
         run: |
           cd bin
-          cp ../../how_to_install.txt .
-          zip -r ../../Contrails-macos.zip contrails.app how_to_install.txt
+          cp ../how_to_install.txt .
+          zip -r ../Contrails-macos.zip contrails.app how_to_install.txt
 
       - name: Zip Windows executable
         if: matrix.platform == 'windows'
@@ -82,7 +82,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           cd bin
-          zip -r ../../Contrails-linux.zip contrails
+          zip -r ../Contrails-linux.zip contrails
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
