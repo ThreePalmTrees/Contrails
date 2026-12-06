@@ -15,7 +15,7 @@
 <i>Contrails, short for "condensation trails", are the trails left behind by aircrafts at high altitudes.</i>
 
 Contrails is an opensource app (macOS, Windows and Linux) that:
-1. Watches your coding agent sessions _(VS Code Copilot, Copilot CLI, Claude Code, Cursor, OpenCode, and Codex)_
+1. Watches your coding agent sessions _(VS Code Copilot, Copilot CLI, Claude Code, OpenCode, and Codex)_
 2. Parses them into readable Markdown
 3. Saves them into your project repositories.
 
@@ -39,7 +39,6 @@ When working on a related feature in the future, you can reference relevant cont
 |-------|-----------|----------|--------|
 | **VS Code Copilot** | Scans `workspaceStorage/` for workspaces with `chatSessions/` | `fsnotify` on `chatSessions/` directory | JSONL event log (v3) |
 | **Claude Code** | Scans `~/.claude/projects/` for session files | Signal watcher on `~/contrails/hook-signals/` via Stop hook | JSONL transcript |
-| **Cursor** | Scans `workspaceStorage/` for per-workspace `state.vscdb` files | `fsnotify` on per-workspace storage + global `globalStorage/` directory (debounced 2 s) | SQLite — per-workspace `ItemTable` for composer list + global `cursorDiskKV` for `composerData:*` + `bubbleId:*` keys |
 | **OpenCode** | Scans `~/.local/share/opencode/opencode.db` for sessions grouped by working directory | `fsnotify` on the OpenCode data directory (`opencode.db` + WAL sidecars, debounced 2 s) | SQLite — `session` (or `session_v2` on 2.0.x) + `session_message` (message parts embedded in JSON) |
 | **Copilot CLI** | Scans `$COPILOT_HOME/session-state/` (default `~/.copilot`) for session folders holding `events.jsonl`, grouped by the working directory recorded in each `session.start` line | `fsnotify` on the Copilot home, `session-state/`, and the session folders whose log changed in the last two days (debounced 2 s), plus a one-minute store check | JSONL events — one `events.jsonl` per session folder, with a `workspace.yaml` beside it whose name is not read yet |
 | **Codex** | Scans `$CODEX_HOME/sessions/` (default `~/.codex`) for rollout files, grouped by the working directory recorded in each file | `fsnotify` on the Codex root, `sessions/`, and recent day folders (debounced 2 s), plus a one-minute store check | JSONL rollout — `session_meta`, `event_msg`, and `response_item` lines; archived files move to `archived_sessions/`, user titles live in `session_index.jsonl` |
@@ -80,12 +79,12 @@ In the app, the VS Code extension and the CLI share one **GitHub Copilot** toggl
 
 ## Features
 
-- **Auto-discovery** - Finds projects with agent chat sessions automatically. VS Code and Cursor workspaces are resolved via `workspace.json`; Claude Code projects are discovered from `~/.claude/projects/`; OpenCode projects are grouped from the working directory recorded in its database; Codex projects are grouped from the `cwd` recorded in each rollout file; Copilot CLI projects are grouped from the `cwd` in each session's `session.start` line
+- **Auto-discovery** - Finds projects with agent chat sessions automatically. VS Code workspaces are resolved via `workspace.json`; Claude Code projects are discovered from `~/.claude/projects/`; OpenCode projects are grouped from the working directory recorded in its database; Codex projects are grouped from the `cwd` recorded in each rollout file; Copilot CLI projects are grouped from the `cwd` in each session's `session.start` line
 - **Filesystem watching** - Uses `fsnotify` to detect new or modified VS Code chat sessions instantly
 - **Signal-based capture** - Claude Code sessions are captured via a Stop hook that writes signal files when a session ends
 - **Deleted session handling** - When a chat session file is deleted, the corresponding Markdown is flagged with a deletion banner rather than removed
 - **Smart parsing** - Preserves the order of text, thinking blocks, tool calls, and file edits exactly as they occurred during the conversation
-- **Multi-agent projects** - A single project can have VS Code Copilot, Copilot CLI, Claude Code, Cursor, OpenCode, and Codex sources simultaneously
+- **Multi-agent projects** - A single project can have VS Code Copilot, Copilot CLI, Claude Code, OpenCode, and Codex sources simultaneously
 - **Markdown output** - Generates clean `.md` files
 - **Project management** - Track multiple workspaces, rename them, pause/resume watching
 - **Persistent state** - Projects list persists across restarts; selected project stored in localStorage
@@ -121,11 +120,6 @@ contrails/
 │   │   ├── driver.go        # AgentDriver impl — fsnotify lifecycle + ProcessAll + HealContrailNames
 │   │   ├── parser.go        # VS Code JSONL event log → ParsedSession (materialize + walk)
 │   │   └── types.go         # VS Code raw types (chatSession, jsonlEvent, etc.)
-│   ├── cursor/
-│   │   ├── driver.go        # AgentDriver impl — fsnotify on workspaceStorage (debounced), ProcessAll
-│   │   ├── parser.go        # Cursor SQLite cursorDiskKV → ParsedSession (composerData + bubbleId keys)
-│   │   ├── scanner.go       # Scan workspaceStorage for per-workspace state.vscdb files
-│   │   └── types.go         # Cursor raw types (composerData, bubble, capabilityType, etc.)
 │   ├── opencode/
 │   │   ├── driver.go        # AgentDriver impl — fsnotify on the OpenCode data dir (debounced), ProcessAll
 │   │   ├── parser.go        # OpenCode SQLite (session + session_message) → ParsedSession
@@ -193,7 +187,6 @@ contrails/
 | `agent/format.go` | `FormatTimestamp`, `FormatISO8601Timestamp`, `SanitizeFilename` — pure utility functions |
 | `agent/vscode/` | VS Code Copilot `AgentDriver` — manages fsnotify watching, batch processing with `HealContrailNames`, JSONL parser that materializes the event log (kind:0/1/2 patches with array splice semantics) and uses `toolCallRounds` as the authoritative text source |
 | `agent/claudecode/` | Claude Code `AgentDriver` — manages hook lifecycle and signal watching, JSONL transcript parser, project scanner (`~/.claude/projects/`), Stop hook installer, periodic hook enforcer |
-| `agent/cursor/` | Cursor `AgentDriver` — watches per-workspace + global `state.vscdb` via fsnotify (2 s debounce), SQLite parser that reads composer list from per-workspace `ItemTable` and conversation data (`composerData:*` + `bubbleId:*` keys) from global `cursorDiskKV`, workspace scanner |
 | `agent/opencode/` | OpenCode `AgentDriver` — watches the global OpenCode data directory (`opencode.db` + WAL sidecars) via fsnotify (2 s debounce), SQLite parser that reads `session` (or `session_v2`) + `session_message` (ordered by `seq`, full history with compaction markers, nested subagents), directory scanner, XDG/`OPENCODE_DB` path resolution |
 | `agent/codex/` | Codex `AgentDriver` — watches the store root, `sessions/`, and recent day folders via fsnotify (2 s debounce) with a one-minute store check, JSONL rollout parser (reverts, forks, nested subagents, titles), cwd project scanner with session signatures, persisted seen set for deleted sessions |
 
@@ -205,7 +198,7 @@ contrails/
 |------|---------------|
 | `useProjects.ts` | Centralized state hook — loads projects, listens for watcher events, auto-processes on file changes, persists selection to localStorage |
 | `ProjectList.tsx` | Sidebar list with inline rename, status dots (green = watching), context menu (rename, pause, process, remove) |
-| `AddProjectDialog.tsx` | Agent-aware project setup — browse auto-detected VS Code, Copilot CLI, Claude Code, Cursor, OpenCode, and Codex sources, configure name + output dir. The two Copilot sources share one "GitHub Copilot" toggle with a VS Code extension / Copilot CLI switch |
+| `AddProjectDialog.tsx` | Agent-aware project setup — browse auto-detected VS Code, Copilot CLI, Claude Code, OpenCode, and Codex sources, configure name + output dir. The two Copilot sources share one "GitHub Copilot" toggle with a VS Code extension / Copilot CLI switch |
 | `ProjectDetail.tsx` | Shows watch/output paths, status badge, manual process button |
 
 ## How It Works
@@ -240,16 +233,6 @@ CLI sessions that VS Code starts in its terminal live in the CLI store and show 
 4. **Parse** — Claude Code transcripts are JSONL files where each line is a message with `role` (human/assistant) and `content` blocks (text, tool_use, tool_result, thinking). The parser extracts the full conversation including tool calls, reasoning, and file edits.
 
 5. **Output** — Same Markdown format and output directory as VS Code. Title is derived from the first user message if not available.
-
-### Cursor
-
-1. **Add a project** — The app scans the Cursor workspace storage directory for per-workspace `state.vscdb` files (`~/Library/Application Support/Cursor/User/workspaceStorage/` on macOS, `%APPDATA%/Cursor/User/workspaceStorage/` on Windows, `~/.config/Cursor/User/workspaceStorage/` on Linux) and resolves the workspace path via `workspace.json`.
-
-2. **Watch** — `fsnotify` monitors both the per-workspace storage directory and the global `globalStorage/` directory for writes to `state.vscdb` or its WAL companion. The global database is always watched because bubble (message) content is written there on every Cursor interaction, regardless of workspace. Cursor writes in rapid bursts, so notifications are debounced by 2 seconds before processing.
-
-3. **Parse** — Cursor uses two SQLite databases. The per-workspace `state.vscdb` stores the composer list in an `ItemTable` under key `composer.composerData`. The global `state.vscdb` (in `globalStorage/` under the Cursor config directory) stores conversation data in a `cursorDiskKV` table. Each composer session has a `composerData:<id>` key with metadata and a `fullConversationHeadersOnly` array that provides the authoritative message order. Individual messages are stored as `bubbleId:<composerId>:<bubbleId>` keys. The parser reads bubbles in header order: `type=1` → user message, `type=2` → AI message. Rich content (tool calls, thinking blocks, code) is decoded from typed capability fields (`capabilityType` 15 = tool call, 30 = thinking block).
-
-4. **Output** — Same Markdown format and output directory as VS Code and Claude Code. Title is taken from the composer's `name` field when available.
 
 ### Codex
 
@@ -298,7 +281,7 @@ wails dev
 go test ./... -v
 ```
 
-Tests use `t.TempDir()` for filesystem isolation and interface injection (defined in `runtime.go`) to decouple from the Wails runtime. JSONL fixture files live in `testdata/fixtures/`, organized by agent type (`vscode/`, `claudecode/`). Cursor tests use in-memory SQLite databases instead of fixture files.
+Tests use `t.TempDir()` for filesystem isolation and interface injection (defined in `runtime.go`) to decouple from the Wails runtime. JSONL fixture files live in `testdata/fixtures/`, organized by agent type (`vscode/`, `claudecode/`).
 
 ## Building
 
@@ -378,7 +361,7 @@ Contributions are welcome! Here's how to get started:
 
 Found a bug? Please [open an issue](https://github.com/ThreePalmTrees/Contrails/issues/new) with the following details:
 
-- **Agent:** Which coding agent is affected (VS Code Copilot, Copilot CLI, Claude Code, Cursor, OpenCode, or Codex)
+- **Agent:** Which coding agent is affected (VS Code Copilot, Copilot CLI, Claude Code, OpenCode, or Codex)
 - **Contrails version:** Shown in the About dialog (`Contrails` → `About Contrails`)
 - **Steps to reproduce:** A clear, numbered list of actions that trigger the issue
 - **Expected behavior:** What you expected to happen

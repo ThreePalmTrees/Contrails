@@ -28,4 +28,4 @@ testdata/
 - Keep fixture files small and focused on the scenario they test
 - Use `t.TempDir()` for tests that create/modify files at runtime
 - Never commit generated test output — only committed fixtures
-- Organize fixtures by agent type (vscode, claudecode, cursor)
+- Organize fixtures by agent type (vscode, claudecode, copilotcli)
