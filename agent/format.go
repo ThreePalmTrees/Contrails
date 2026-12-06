@@ -30,6 +30,24 @@ func FormatISO8601Timestamp(isoTimestamp string) string {
 	return parsed.Format("2006-01-02 15:04:05")
 }
 
+// MaxSummaryRunes caps a one-line summary shown next to a tool name.
+const MaxSummaryRunes = 120
+
+// OneLine joins whitespace-separated fields with single spaces.
+func OneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// Shorten collapses s to one line and caps it at MaxSummaryRunes runes,
+// ending in an ellipsis when anything was cut.
+func Shorten(s string) string {
+	s = OneLine(s)
+	if runes := []rune(s); len(runes) > MaxSummaryRunes {
+		s = string(runes[:MaxSummaryRunes]) + "…"
+	}
+	return s
+}
+
 // SanitizeFilename removes characters that are invalid in filenames.
 func SanitizeFilename(name string) string {
 	replacer := strings.NewReplacer(

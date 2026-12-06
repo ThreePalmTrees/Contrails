@@ -117,7 +117,7 @@ func rejectedCommand(call toolCall, known bool, output string) []partDraft {
 		{part: agent.MessagePart{
 			Type:     agent.PartToolCall,
 			Tool:     name,
-			ToolArgs: shorten(args),
+			ToolArgs: agent.Shorten(args),
 		}},
 		{part: agent.MessagePart{
 			Type:    agent.PartToolResult,

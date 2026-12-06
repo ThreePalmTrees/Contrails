@@ -94,7 +94,7 @@ func TestBuildToolParts_ShapeBased(t *testing.T) {
 		{
 			name:     "a long argument is shortened",
 			part:     toolPart(t, "shell", "completed", `{"description":"`+strings.Repeat("x", 200)+`"}`, `[]`, `{}`),
-			wantArgs: strings.Repeat("x", maxSummaryRunes) + "…",
+			wantArgs: strings.Repeat("x", agent.MaxSummaryRunes) + "…",
 		},
 		{
 			name:     "todo list",

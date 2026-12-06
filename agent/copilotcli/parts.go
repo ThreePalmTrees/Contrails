@@ -196,9 +196,6 @@ var summaryKeys = []string{
 	"description", "name", "id",
 }
 
-// maxSummaryRunes caps the one-line argument summary.
-const maxSummaryRunes = 120
-
 // toolArguments returns the short readable form of a tool's arguments. A
 // string argument (apply_patch) is shown as it is; for an object the first
 // non-empty summary field is shown, otherwise its compact JSON. Any other
@@ -209,17 +206,17 @@ func toolArguments(raw json.RawMessage) string {
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
-		return shorten(text)
+		return agent.Shorten(text)
 	}
 	fields := objectFields(raw)
 	if fields != nil {
 		for _, key := range summaryKeys {
-			if value := shorten(fields.string(key)); value != "" {
+			if value := agent.Shorten(fields.string(key)); value != "" {
 				return value
 			}
 		}
 	}
-	return shorten(compactJSON(raw))
+	return agent.Shorten(compactJSON(raw))
 }
 
 // commandArgument returns the command of a bash call.
@@ -234,18 +231,4 @@ func compactJSON(raw json.RawMessage) string {
 		return ""
 	}
 	return buffer.String()
-}
-
-// shorten collapses to one line and caps the summary at maxSummaryRunes.
-func shorten(value string) string {
-	value = oneLine(value)
-	if runes := []rune(value); len(runes) > maxSummaryRunes {
-		value = string(runes[:maxSummaryRunes]) + "…"
-	}
-	return value
-}
-
-// oneLine joins whitespace-separated fields with single spaces.
-func oneLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }

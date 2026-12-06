@@ -547,23 +547,15 @@ var summaryKeys = []string{
 	"description", "name", "id", "code",
 }
 
-// maxSummaryRunes caps the one-line summary shown next to a tool name.
-const maxSummaryRunes = 120
-
 // toolSummary returns the one-line argument shown next to a tool's name:
-// the first non-empty summaryKeys field of its input, on one line and
-// shortened to maxSummaryRunes. Only that field is shown, so a large input
-// (a file's new content, a subagent's full prompt) never is.
+// the first non-empty summaryKeys field of its input, shortened like every
+// other tool summary. Only that field is shown, so a large input (a file's
+// new content, a subagent's full prompt) never is.
 func toolSummary(input map[string]json.RawMessage) string {
 	for _, key := range summaryKeys {
-		value := oneLine(stringField(input, key))
-		if value == "" {
-			continue
+		if value := agent.Shorten(stringField(input, key)); value != "" {
+			return value
 		}
-		if runes := []rune(value); len(runes) > maxSummaryRunes {
-			value = string(runes[:maxSummaryRunes]) + "…"
-		}
-		return value
 	}
 	return ""
 }
@@ -652,11 +644,6 @@ func firstString(object map[string]json.RawMessage, keys ...string) string {
 		}
 	}
 	return ""
-}
-
-// oneLine collapses all whitespace, including newlines, to single spaces.
-func oneLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }
 
 // parseTodos converts a todo list input ([{content, status}]) into

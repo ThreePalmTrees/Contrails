@@ -130,7 +130,7 @@ func mapCommandExecution(raw json.RawMessage) ([]partDraft, error) {
 	drafts := []partDraft{{part: agent.MessagePart{
 		Type:     agent.PartToolCall,
 		Tool:     "shell",
-		ToolArgs: shorten(command),
+		ToolArgs: agent.Shorten(command),
 		ToolDetail: &agent.ToolDetail{
 			Kind:    "terminal",
 			Command: command,
@@ -284,7 +284,7 @@ func mapExtension(raw json.RawMessage) ([]partDraft, error) {
 	drafts := []partDraft{{part: agent.MessagePart{
 		Type:     agent.PartToolCall,
 		Tool:     item.Kind,
-		ToolArgs: shorten(args),
+		ToolArgs: agent.Shorten(args),
 	}}}
 
 	switch item.Kind {
@@ -439,9 +439,8 @@ func joinText(values []string, sep string) string {
 // Output caps, matching the OpenCode and Claude Code parsers: 20 lines and
 // 4000 characters, ending in "..." when anything was cut.
 const (
-	maxOutputLines  = 20
-	maxOutputChars  = 4000
-	maxSummaryRunes = 120
+	maxOutputLines = 20
+	maxOutputChars = 4000
 )
 
 // capOutput shortens output to maxOutputLines lines and maxOutputChars
@@ -465,18 +464,4 @@ func capOutput(output string) string {
 		output = strings.TrimRight(output, "\n\r\t ") + "\n..."
 	}
 	return output
-}
-
-// shorten collapses to one line and caps the summary at maxSummaryRunes.
-func shorten(value string) string {
-	value = oneLine(value)
-	if runes := []rune(value); len(runes) > maxSummaryRunes {
-		value = string(runes[:maxSummaryRunes]) + "…"
-	}
-	return value
-}
-
-// oneLine joins whitespace-separated fields with single spaces.
-func oneLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }
