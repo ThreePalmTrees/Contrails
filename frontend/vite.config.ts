@@ -14,4 +14,8 @@ export default defineConfig({
   build: {
     target: LEGACY_BUILD_TARGET,
   },
+  // wails3 dev proxies to 127.0.0.1; "localhost" can resolve to IPv6 only.
+  server: {
+    host: "127.0.0.1",
+  },
 });
